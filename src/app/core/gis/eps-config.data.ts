@@ -88,6 +88,15 @@ const EPS_004_IQUITOS: GisEpsConfig = {
     fichaAgua: "Conexiones de Agua",
     fichaAlcantarillado: "Conexiones de Alcantarillado",
   },
+  // Vuelo de dron de 2026 a 2,4 cm, convertido a GeoTIFF con teselas, JPEG y vistas reducidas (/opt/ortofotos/iquitos).
+  ortofotos: [
+    {
+      id: "ortofotoIquitos2026",
+      etiqueta: "Ortofoto Iquitos 2026",
+      capa: "ortofoto_iquitos_2026",
+      extension: [-73.282936, -3.777833, -73.238619, -3.726681],
+    },
+  ],
   consultaCapas: {
     lotes: {
       campoTitulo: "SUMINISTRO",

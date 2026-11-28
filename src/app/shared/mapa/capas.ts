@@ -76,8 +76,9 @@ export function crearCapaWms(
  */
 export function crearCapaOrtofoto(urlWms: string, nombreCapa: string, extension: Extent): TileLayer<TileWMS> {
   const capa = crearCapaWms(urlWms, nombreCapa, true);
-  // Una foto necesita todos sus colores: con 256 se vería con manchas.
-  capa.getSource()!.updateParams({ FORMAT: "image/png" });
+  // Una foto necesita todos sus colores (con 256 se vería con manchas). GeoServer manda JPEG donde la tesela está
+  // completa, varias veces más liviano, y PNG solo donde toca el borde transparente del vuelo.
+  capa.getSource()!.updateParams({ FORMAT: "image/vnd.jpeg-png" });
   capa.setExtent(extension);
   capa.getSource()!.setTileLoadFunction(cargarSinBordeBlanco);
   return capa;
