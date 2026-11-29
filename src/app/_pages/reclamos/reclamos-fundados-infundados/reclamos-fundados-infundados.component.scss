@@ -1404,3 +1404,130 @@
   font-size: 12px;
   font-weight: 700;
 }
+
+// Instancias con el plazo del sistema y lo ejecutado lado a lado. La ficha es oscura: los colores van explícitos
+// porque los estilos globales de tablas del sistema ponen letra oscura y fondo blanco.
+.fechas-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.75);
+
+  strong {
+    color: #ffffff;
+  }
+
+  i {
+    font-size: 11px;
+    color: var(--acento, #00e5ff);
+  }
+}
+
+.instancia-fechas {
+  margin-bottom: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+
+  .if-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: #ffffff;
+
+    strong {
+      font-size: 12px;
+      color: #ffffff;
+    }
+
+    .if-resultado {
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.7);
+    }
+  }
+
+  // Ancho fijo: la ficha mide unos 320 px y la tabla no debe pasarse.
+  .if-tabla {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: 11.5px;
+    background: transparent;
+    color: #ffffff;
+
+    th,
+    td {
+      background: transparent;
+      color: #ffffff;
+    }
+
+    th {
+      text-align: left;
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: rgba(255, 255, 255, 0.55);
+      padding: 2px 4px;
+      border: none;
+    }
+
+    td {
+      padding: 4px !important;
+      border: none;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      vertical-align: top;
+      font-size: 11.5px;
+      overflow-wrap: anywhere;
+    }
+
+    .if-paso {
+      width: 30%;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    .if-plazo {
+      width: 32%;
+      color: #93c5fd;
+
+      small {
+        display: block;
+        font-size: 10px;
+        color: rgba(147, 197, 253, 0.75);
+      }
+    }
+
+    .if-ejecutado {
+      width: 38%;
+      font-weight: 700;
+      color: #ffffff;
+
+      small {
+        display: block;
+        font-weight: 400;
+        font-size: 10px;
+        color: rgba(255, 255, 255, 0.6);
+      }
+    }
+  }
+
+  .if-cumplimiento {
+    display: inline-block;
+    margin-top: 2px;
+    padding: 1px 6px;
+    border-radius: 8px;
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .if-ejecucion {
+    font-size: 11.5px;
+    color: #ffffff;
+  }
+}

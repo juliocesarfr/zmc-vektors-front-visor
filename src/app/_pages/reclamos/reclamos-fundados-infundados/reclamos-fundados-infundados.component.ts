@@ -96,10 +96,11 @@ import {
   FILTROS_RAPIDOS,
   FiltroRapido,
   grupoDelCliente,
-  grupoNotificacion,
   grupoPlazo,
   gruposDelModo,
   guardaRazonFundado,
+  InstanciaDelReclamo,
+  instanciasDelReclamo,
   MINIMO_REINCIDENTE,
   ModoPintado,
   MODOS_PINTADO,
@@ -200,30 +201,51 @@ const COLUMNAS_TABLA_RECLAMOS: ColumnaListado[] = [
   { campo: "razonDelFundado", titulo: "Razón del fundado", anchoExcel: 26 },
   { campo: "mesanio", titulo: "Meses reclamados", anchoExcel: 18 },
   { campo: "montoreclamo", titulo: "Monto reclamado (S/)", anchoExcel: 14 },
-  { campo: "fechaate", titulo: "Fecha de atención", anchoExcel: 14 },
-  { campo: "fecharesolconcil", titulo: "Fecha de conciliación", anchoExcel: 14 },
-  { campo: "asistioConciliacion", titulo: "Asistió a la conciliación", anchoExcel: 12 },
-  { campo: "fechares", titulo: "Fecha de resolución", anchoExcel: 14 },
-  { campo: "fechamaxresol", titulo: "Fecha máxima de resolución", anchoExcel: 14 },
-  { campo: "diasresolucion", titulo: "Días hábiles hasta resolver", anchoExcel: 12 },
-  { campo: "diasplazo", titulo: "Plazo (días hábiles)", anchoExcel: 10 },
-  { campo: "fechanotificares", titulo: "Fecha de notificación", anchoExcel: 14 },
-  { campo: "fechalimitenotificacion", titulo: "Límite de notificación", anchoExcel: 14 },
-  { campo: "estadoDelPlazo", titulo: "Estado del plazo", anchoExcel: 22 },
-  { campo: "notificacionVigente", titulo: "Resolución vigente notificada", anchoExcel: 14 },
-  { campo: "resultadoPrimeraInstancia", titulo: "Resultado 1ª instancia", anchoExcel: 14 },
-  { campo: "resultadoReconsideracion", titulo: "Resultado reconsideración", anchoExcel: 14 },
-  { campo: "fecharesolrecon", titulo: "Fecha reconsideración", anchoExcel: 14 },
-  { campo: "resultadoApelacion", titulo: "Resultado apelación", anchoExcel: 14 },
-  { campo: "fecharesolapela", titulo: "Fecha apelación", anchoExcel: 14 },
-  { campo: "revocadoPorTrass", titulo: "Revocado por el TRASS", anchoExcel: 12 },
+  // Cada fecha dice de quién es: "sistema" (la fecha que se le dio al usuario) o "ejecutado" (cuándo se hizo, según lo registrado).
+  { campo: "fechainspeccionprogramada", titulo: "1ª instancia · Inspección · Fecha de la cita (sistema, Formato 2)", anchoExcel: 16 },
+  { campo: "horaInspeccionCitada", titulo: "1ª instancia · Inspección · Hora de la cita (sistema, Formato 2)", anchoExcel: 14 },
+  { campo: "fechainspeccion", titulo: "1ª instancia · Inspección · Fecha registrada por el inspector (ejecutado)", anchoExcel: 16 },
+  { campo: "fecharegistroinspeccion", titulo: "1ª instancia · Inspección · Día en que se ingresó al sistema", anchoExcel: 14 },
+  { campo: "fechaate", titulo: "1ª instancia · Atención · Fecha (ejecutado)", anchoExcel: 14 },
+  { campo: "fechacitacion", titulo: "1ª instancia · Conciliación · Fecha de la cita (sistema, Formato 2)", anchoExcel: 16 },
+  { campo: "horacitacion", titulo: "1ª instancia · Conciliación · Hora de la cita (sistema, Formato 2)", anchoExcel: 12 },
+  { campo: "fecharesolconcil", titulo: "1ª instancia · Conciliación · Fecha en que se concilió (ejecutado)", anchoExcel: 14 },
+  { campo: "cumplimientoConciliacion", titulo: "1ª instancia · Conciliación · ¿Fue el día de la cita?", anchoExcel: 18 },
+  { campo: "asistioConciliacion", titulo: "1ª instancia · Conciliación · ¿Asistió el usuario?", anchoExcel: 12 },
+  { campo: "fechamaxresol", titulo: "1ª instancia · Resolución · Fecha límite (sistema)", anchoExcel: 16 },
+  { campo: "fechares", titulo: "1ª instancia · Resolución · Fecha en que se resolvió (ejecutado)", anchoExcel: 14 },
+  { campo: "cumplimientoResolucion", titulo: "1ª instancia · Resolución · ¿A tiempo?", anchoExcel: 18 },
+  { campo: "diasresolucion", titulo: "1ª instancia · Resolución · Días hábiles que tomó", anchoExcel: 12 },
+  { campo: "diasplazo", titulo: "1ª instancia · Resolución · Días hábiles de plazo", anchoExcel: 10 },
+  { campo: "fechalimitenotificacion", titulo: "1ª instancia · Notificación · Fecha límite (sistema, Formato 2)", anchoExcel: 16 },
+  { campo: "fechanotificares", titulo: "1ª instancia · Notificación · Fecha de entrega (ejecutado)", anchoExcel: 16 },
+  { campo: "cumplimientoNotificacion", titulo: "1ª instancia · Notificación · ¿A tiempo?", anchoExcel: 18 },
+  { campo: "estadoDelPlazo", titulo: "1ª instancia · Situación del plazo", anchoExcel: 22 },
+  { campo: "resultadoPrimeraInstancia", titulo: "1ª instancia · Resultado", anchoExcel: 14 },
+  { campo: "notificacionVigente", titulo: "Última resolución · ¿Notificada?", anchoExcel: 14 },
+  { campo: "resultadoReconsideracion", titulo: "Reconsideración · Resultado", anchoExcel: 14 },
+  { campo: "fechapresentarecon", titulo: "Reconsideración · Fecha de presentación (ejecutado)", anchoExcel: 14 },
+  { campo: "fechamaxresolrecon", titulo: "Reconsideración · Resolución · Fecha límite (sistema)", anchoExcel: 16 },
+  { campo: "fecharesolrecon", titulo: "Reconsideración · Resolución · Fecha en que se resolvió (ejecutado)", anchoExcel: 14 },
+  { campo: "fecharegistroresolrecon", titulo: "Reconsideración · Resolución · Día en que se ingresó al sistema", anchoExcel: 16 },
+  { campo: "cumplimientoResolucionReconsideracion", titulo: "Reconsideración · Resolución · ¿A tiempo?", anchoExcel: 18 },
+  { campo: "fechalimitenotificarecon", titulo: "Reconsideración · Notificación · Fecha límite (5 días hábiles después de la fecha límite para resolver)", anchoExcel: 16 },
+  { campo: "fechanotificarecon", titulo: "Reconsideración · Notificación · Fecha de entrega (ejecutado)", anchoExcel: 16 },
+  { campo: "cumplimientoNotificacionReconsideracion", titulo: "Reconsideración · Notificación · ¿A tiempo?", anchoExcel: 18 },
+  { campo: "resultadoApelacion", titulo: "Apelación · Resultado", anchoExcel: 14 },
+  { campo: "fechapresentaapela", titulo: "Apelación · Fecha de presentación (ejecutado)", anchoExcel: 14 },
+  { campo: "fechamaxenvioapela", titulo: "Apelación · Envío a la SUNASS · Fecha límite (sistema)", anchoExcel: 16 },
+  { campo: "fecharesolapela", titulo: "Apelación · Resolución del TRASS · Día en que se ingresó al sistema", anchoExcel: 16 },
+  { campo: "fechanotificaapela", titulo: "Apelación · Notificación · Fecha de entrega (ejecutado)", anchoExcel: 16 },
+  { campo: "cumplimientoNotificacionApelacion", titulo: "Apelación · Notificación · Observación", anchoExcel: 18 },
+  { campo: "revocadoPorTrass", titulo: "Apelación · ¿El TRASS revocó lo resuelto?", anchoExcel: 12 },
   { campo: "reclamoscliente", titulo: "Reclamos del cliente en el periodo", anchoExcel: 12 },
-  { campo: "nrorebaja", titulo: "N° rebaja", anchoExcel: 12 },
-  { campo: "cantidadDeRebajas", titulo: "Rebajas", anchoExcel: 8 },
-  { campo: "totalreba", titulo: "Total rebajado (S/)", anchoExcel: 14 },
-  { campo: "fecharebaja", titulo: "Fecha de rebaja", anchoExcel: 14 },
-  { campo: "enlaceDeLaRebaja", titulo: "Enlace de la rebaja", anchoExcel: 30 },
-  { campo: "fechainspeccion", titulo: "Fecha de inspección", anchoExcel: 14 },
+  { campo: "ejecucion", titulo: "Ejecución (rebaja) · Situación", anchoExcel: 30 },
+  { campo: "nrorebaja", titulo: "Ejecución (rebaja) · N° de rebaja", anchoExcel: 12 },
+  { campo: "cantidadDeRebajas", titulo: "Ejecución (rebaja) · Cantidad de rebajas", anchoExcel: 8 },
+  { campo: "totalreba", titulo: "Ejecución (rebaja) · Total rebajado (S/)", anchoExcel: 14 },
+  { campo: "fecharebaja", titulo: "Ejecución (rebaja) · Fecha de la rebaja (ejecutado)", anchoExcel: 14 },
+  { campo: "enlaceDeLaRebaja", titulo: "Ejecución (rebaja) · Cómo se enlazó al reclamo", anchoExcel: 30 },
   { campo: "resultadoinspeccion", titulo: "Resultado de la inspección interna", anchoExcel: 26 },
   { campo: "observacioninspeccion", titulo: "Observación de la inspección interna", anchoExcel: 60 },
   { campo: "observacionmedidor", titulo: "Observación del medidor (externa)", anchoExcel: 30 },
@@ -1072,12 +1094,31 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
     return grupoPlazo(registro);
   }
 
-  notificacionDelReclamo(registro: ReclamoFundadoInfundado): GrupoLeyenda {
-    return grupoNotificacion(registro);
+  /** Se arma una vez por reclamo: la plantilla lo pide en cada ciclo de detección de cambios. */
+  private readonly instanciasPorReclamo = new WeakMap<ReclamoFundadoInfundado, InstanciaDelReclamo[]>();
+
+  instanciasDe(registro: ReclamoFundadoInfundado): InstanciaDelReclamo[] {
+    let instancias = this.instanciasPorReclamo.get(registro);
+    if (!instancias) {
+      instancias = instanciasDelReclamo(registro);
+      this.instanciasPorReclamo.set(registro, instancias);
+    }
+    return instancias;
   }
 
-  resultadoDeInstancia(resultado: number | null | undefined): string {
-    return etiquetaResultadoInstancia(resultado);
+  /** La ejecución de lo resuelto a favor del usuario es la rebaja. */
+  ejecucionDelReclamo(registro: ReclamoFundadoInfundado): string {
+    if ((registro.cantidadrebajas ?? 0) > 0) {
+      // Mismo formato que los montos de la ficha (pipe number 1.2-2).
+      const monto =
+        registro.totalreba !== null && registro.totalreba !== undefined
+          ? ` por S/ ${Number(registro.totalreba).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          : "";
+      return `Rebaja N° ${registro.nrorebaja} del ${registro.fecharebaja ?? ""}${monto}${Number(registro.rebajaestimada) === 1 ? " (enlace estimado)" : ""}`;
+    }
+    if (esFundado(registro)) return "Fundado sin rebaja registrada";
+    if (esInfundado(registro)) return "No corresponde: infundado";
+    return "";
   }
 
   enlaceDeLaRebaja(registro: ReclamoFundadoInfundado): string {
@@ -1090,15 +1131,6 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
     const usados = Number(registro.diasresolucion);
     if (!(plazo > 0) || registro.diasresolucion === null || registro.diasresolucion === undefined) return 0;
     return Math.min(100, Math.round((usados * 100) / plazo));
-  }
-
-  /** Fecha de notificación de la instancia vigente (la notificación de la tarjeta y del mapa es la de esa instancia). */
-  fechaNotificacionVigente(registro: ReclamoFundadoInfundado): string {
-    const estado = String(registro.estadorec ?? "").trim();
-    if (estado === "007") return registro.fechanotificarecon ?? "";
-    if (estado === "009") return registro.fechanotificaapela ?? "";
-    if (estado === "005") return registro.fechanotificares ?? "";
-    return "";
   }
 
   get reclamosDelClienteSeleccionado(): ReclamoFundadoInfundado[] {
@@ -1496,6 +1528,12 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
     const tieneConciliacion = !!String(registro.fecharesolconcil ?? "").trim();
     const tieneRebaja = Number(registro.cantidadrebajas) > 0;
     const notificacion = String(registro.notificacion ?? "").trim();
+    const instancias = this.instanciasDe(registro);
+    const [primera] = instancias;
+    const reconsideracion = instancias.find((instancia) => instancia.titulo.startsWith("Reconsideración"));
+    const apelacion = instancias.find((instancia) => instancia.titulo.startsWith("Apelación"));
+    const cumplimientoDe = (instancia: InstanciaDelReclamo | undefined, nombre: string) =>
+      instancia?.pasos.find((paso) => paso.paso === nombre)?.cumplimiento?.etiqueta ?? "";
     return {
       ...registro,
       direccionCompleta: this.direccionDe(registro),
@@ -1516,6 +1554,16 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
       enlaceDeLaRebaja: etiquetaEnlaceRebaja(registro),
       finalizado: registro.procesado ? "SI" : "NO",
       conNulidad: Number(registro.nulidad) === 1 ? "SI" : "",
+      cumplimientoConciliacion: cumplimientoDe(primera, "Conciliación"),
+      horaInspeccionCitada: registro.horainspeccionprogramada
+        ? `${registro.horainspeccionprogramada} a ${registro.horainspeccionhasta ?? ""}`
+        : "",
+      cumplimientoResolucion: cumplimientoDe(primera, "Resolución"),
+      cumplimientoNotificacion: cumplimientoDe(primera, "Notificación"),
+      cumplimientoResolucionReconsideracion: cumplimientoDe(reconsideracion, "Resolución"),
+      cumplimientoNotificacionReconsideracion: cumplimientoDe(reconsideracion, "Notificación"),
+      cumplimientoNotificacionApelacion: cumplimientoDe(apelacion, "Notificación"),
+      ejecucion: this.ejecucionDelReclamo(registro),
     };
   }
 

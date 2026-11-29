@@ -584,7 +584,7 @@
           </div>
 
           <div class="up-section">
-            <div class="up-section-title loc"><i class="pi pi-clock"></i> PLAZOS (DÍAS HÁBILES)</div>
+            <div class="up-section-title loc"><i class="pi pi-clock"></i> PLAZO DE LA 1ª INSTANCIA (DÍAS HÁBILES)</div>
             @if (plazoDelReclamo(reclamo).clave !== 'NA') {
               <div class="plazo-barra" [style.border-color]="plazoDelReclamo(reclamo).color">
                 <div class="plazo-cabecera">
@@ -603,71 +603,66 @@
                 <span class="plazo-detalle">{{ plazoDelReclamo(reclamo).detalle }}</span>
               </div>
             }
-            <div class="up-grid grid-2">
-              <div class="up-cell">
-                <span class="uc-label">Resolución</span><span class="uc-val">{{ reclamo.fechares }}</span>
-              </div>
-              <div class="up-cell">
-                <span class="uc-label">Fecha máxima</span><span class="uc-val">{{ reclamo.fechamaxresol }}</span>
-              </div>
-              <div class="up-cell">
-                <span class="uc-label">Notificación</span><span class="uc-val">{{ reclamo.fechanotificares }}</span>
-              </div>
-              <div class="up-cell">
-                <span class="uc-label">Límite de notificación</span
-                ><span class="uc-val">{{ reclamo.fechalimitenotificacion }}</span>
-              </div>
-              <div class="up-cell">
-                <span class="uc-label">Atención</span><span class="uc-val">{{ reclamo.fechaate }}</span>
-              </div>
-              <div class="up-cell">
-                <span class="uc-label">Conciliación</span
-                ><span class="uc-val"
-                  >{{ reclamo.fecharesolconcil
-                  }}{{ reclamo.fecharesolconcil ? (reclamo.asistioconciliacion === 1 ? ' · asistió' : ' · no asistió') : '' }}</span
-                >
-              </div>
-            </div>
           </div>
 
           <div class="up-section">
-            <div class="up-section-title medidor"><i class="pi pi-sitemap"></i> INSTANCIAS</div>
-            <div class="ficha-lista">
-              <div class="ficha-item">
-                <span class="ficha-punto" [class.fundado]="reclamo.resultadoprimera === 1" [class.infundado]="reclamo.resultadoprimera === 0"></span>
-                <div>
-                  <strong>1ª instancia{{ resultadoDeInstancia(reclamo.resultadoprimera) ? ' · ' + resultadoDeInstancia(reclamo.resultadoprimera) : '' }}</strong>
-                  <span>{{ reclamo.fechares ? 'Resolución del ' + reclamo.fechares : '' }}</span>
-                </div>
-              </div>
-              @if (reclamo.resultadoreconsideracion !== null && reclamo.resultadoreconsideracion !== undefined) {
-                <div class="ficha-item">
-                  <span class="ficha-punto" [class.fundado]="reclamo.resultadoreconsideracion === 1" [class.infundado]="reclamo.resultadoreconsideracion === 0"></span>
-                  <div>
-                    <strong>Reconsideración · {{ resultadoDeInstancia(reclamo.resultadoreconsideracion) }}</strong>
-                    <span>{{ reclamo.fecharesolrecon ? 'Resolución del ' + reclamo.fecharesolrecon : '' }}{{ reclamo.fechanotificarecon ? ' · notificada el ' + reclamo.fechanotificarecon : '' }}</span>
-                  </div>
-                </div>
-              }
-              @if (reclamo.estadorec === '009') {
-                <div class="ficha-item">
-                  <span class="ficha-punto" [class.fundado]="reclamo.resultadoapelacion === 1" [class.infundado]="reclamo.resultadoapelacion === 0"></span>
-                  <div>
-                    <strong
-                      >Apelación (TRASS) ·
-                      {{ reclamo.improcedente === 1 ? 'Improcedente' : resultadoDeInstancia(reclamo.resultadoapelacion) }}</strong
-                    >
-                    <span
-                      >{{ reclamo.fecharesolapela ? 'Resolución del ' + reclamo.fecharesolapela : '' }}{{ reclamo.revocado === 1 ? ' · revocó lo resuelto por la EPS' : '' }}</span
-                    >
-                  </div>
-                </div>
-              }
+            <div class="up-section-title medidor"><i class="pi pi-sitemap"></i> INSTANCIAS Y FECHAS</div>
+            <div class="fechas-leyenda">
+              <span><i class="pi pi-calendar"></i> <strong>Sistema:</strong> la fecha que se le dio al usuario («hasta» = fecha límite, «para» = cita)</span>
+              <span><i class="pi pi-check-square"></i> <strong>Ejecutado:</strong> cuándo se hizo, según lo registrado</span>
             </div>
-            <span class="ficha-nota">
-              Notificación de la instancia vigente:
-              {{ notificacionDelReclamo(reclamo).etiqueta }}{{ fechaNotificacionVigente(reclamo) ? ' el ' + fechaNotificacionVigente(reclamo) : '' }}
-            </span>
+            @for (instancia of instanciasDe(reclamo); track instancia.titulo) {
+              <div class="instancia-fechas">
+                <div class="if-cabecera">
+                  <span class="ficha-punto" [class.fundado]="instancia.resultado === 1" [class.infundado]="instancia.resultado === 0"></span>
+                  <strong>{{ instancia.titulo }}</strong>
+                  @if (instancia.detalleResultado) {
+                    <span class="if-resultado">{{ instancia.detalleResultado }}</span>
+                  }
+                </div>
+                <table class="if-tabla">
+                  <thead>
+                    <tr>
+                      <th class="if-paso">Paso</th>
+                      <th class="if-plazo">Sistema</th>
+                      <th class="if-ejecutado">Ejecutado</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (paso of instancia.pasos; track paso.paso) {
+                      <tr>
+                        <td class="if-paso">{{ paso.paso }}</td>
+                        <td class="if-plazo">
+                          {{ paso.plazo ? paso.prefijoPlazo + ' ' + paso.plazo : '' }}
+                          @if (paso.detallePlazo) {
+                            <small>{{ paso.detallePlazo }}</small>
+                          }
+                        </td>
+                        <td class="if-ejecutado">
+                          {{ paso.ejecutado }}
+                          @if (paso.nota) {
+                            <small>{{ paso.nota }}</small>
+                          }
+                          @if (paso.cumplimiento; as cumplimiento) {
+                            <span class="if-cumplimiento" [style.background]="cumplimiento.color">{{ cumplimiento.etiqueta }}</span>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            <div class="instancia-fechas">
+              <div class="if-cabecera">
+                <span class="ficha-punto" [class.fundado]="(reclamo.cantidadrebajas ?? 0) > 0"></span>
+                <strong>Ejecución de lo resuelto</strong>
+              </div>
+              <span class="if-ejecucion">{{ ejecucionDelReclamo(reclamo) }}</span>
+            </div>
+            @if (reclamo.revocado === 1) {
+              <span class="ficha-nota">El TRASS revocó lo resuelto por la EPS.</span>
+            }
           </div>
 
           @if (reclamo.fechainspeccion || reclamo.resultadoinspeccion || reclamo.observacioninspeccion || reclamo.observacionmedidor) {
@@ -675,8 +670,13 @@
               <div class="up-section-title loc"><i class="pi pi-search"></i> INSPECCIÓN</div>
               <div class="up-grid grid-2">
                 <div class="up-cell">
-                  <span class="uc-label">Fecha</span><span class="uc-val">{{ reclamo.fechainspeccion }}</span>
+                  <span class="uc-label">Fecha registrada por el inspector</span><span class="uc-val">{{ reclamo.fechainspeccion }}</span>
                 </div>
+                @if (reclamo.fecharegistroinspeccion && reclamo.fecharegistroinspeccion !== reclamo.fechainspeccion) {
+                  <div class="up-cell">
+                    <span class="uc-label">Ingresada al sistema el</span><span class="uc-val">{{ reclamo.fecharegistroinspeccion }}</span>
+                  </div>
+                }
                 <div class="up-cell">
                   <span class="uc-label">Inspector</span><span class="uc-val">{{ reclamo.inspector }}</span>
                 </div>

@@ -240,3 +240,209 @@ export function compararMasReciente(primero: ReclamoFundadoInfundado, segundo: R
     Number(segundo.nroreclamo ?? 0) - Number(primero.nroreclamo ?? 0)
   );
 }
+
+// ---------- Plazo del sistema frente a lo ejecutado ----------
+// El sistema fija los plazos y propone fechas al registrar cada instancia; el usuario registra después lo que hizo.
+
+export interface Cumplimiento {
+  clave:
+    | "atiempo"
+    | "tarde"
+    | "vencido"
+    | "pendiente"
+    | "sinfecha"
+    | "incoherente"
+    | "endia"
+    | "antes"
+    | "despues"
+    | "programado"
+    | "sinregistrar";
+  etiqueta: string;
+  color: string;
+}
+
+const CUMPLIMIENTOS: Record<Cumplimiento["clave"], Cumplimiento> = {
+  atiempo: { clave: "atiempo", etiqueta: "A tiempo", color: "#16a34a" },
+  tarde: { clave: "tarde", etiqueta: "Tarde", color: "#dc2626" },
+  vencido: { clave: "vencido", etiqueta: "Venció y no está registrado", color: "#be185d" },
+  pendiente: { clave: "pendiente", etiqueta: "Pendiente, aún hay plazo", color: "#64748b" },
+  sinfecha: { clave: "sinfecha", etiqueta: "Se hizo, pero sin fecha", color: "#d97706" },
+  incoherente: { clave: "incoherente", etiqueta: "Fecha imposible: antes de resolver", color: "#7c3aed" },
+  endia: { clave: "endia", etiqueta: "En la fecha citada", color: "#16a34a" },
+  antes: { clave: "antes", etiqueta: "Antes de la fecha citada", color: "#0891b2" },
+  despues: { clave: "despues", etiqueta: "Después de la fecha citada", color: "#d97706" },
+  programado: { clave: "programado", etiqueta: "Aún no llega la cita", color: "#64748b" },
+  sinregistrar: { clave: "sinregistrar", etiqueta: "No está registrado", color: "#be185d" },
+};
+
+/**
+ * Plazo (fecha límite): compara lo ejecutado con el plazo. `hecho` dice que el paso ocurrió aunque no tenga fecha
+ * (por ejemplo, el reclamo ya pasó a la instancia siguiente).
+ */
+export function cumplimientoDelPlazo(plazo: string | null | undefined, ejecutado: string | null | undefined, hecho: boolean, hoy: number): Cumplimiento | null {
+  const limite = fechaOrdenable(plazo);
+  if (!limite) return null;
+  const fecha = fechaOrdenable(ejecutado);
+  if (fecha) return fecha <= limite ? CUMPLIMIENTOS.atiempo : CUMPLIMIENTOS.tarde;
+  if (hecho) return CUMPLIMIENTOS.sinfecha;
+  return hoy > limite ? CUMPLIMIENTOS.vencido : CUMPLIMIENTOS.pendiente;
+}
+
+/** Fecha de citación (inspección, conciliación): la pantalla de reclamos la da como cita, no como límite; solo dice si se hizo ese día, antes o después. */
+export function cumplimientoDeLaCita(propuesta: string | null | undefined, ejecutado: string | null | undefined, hoy: number): Cumplimiento | null {
+  const dia = fechaOrdenable(propuesta);
+  if (!dia) return null;
+  const fecha = fechaOrdenable(ejecutado);
+  if (fecha) return fecha === dia ? CUMPLIMIENTOS.endia : fecha < dia ? CUMPLIMIENTOS.antes : CUMPLIMIENTOS.despues;
+  return hoy > dia ? CUMPLIMIENTOS.sinregistrar : CUMPLIMIENTOS.programado;
+}
+
+const texto = (valor: unknown): string => String(valor ?? "").trim();
+
+/** Notificación: una entrega anterior a la resolución es un dato mal registrado, no una notificación a tiempo. */
+function cumplimientoDeLaNotificacion(plazo: unknown, entregado: unknown, resuelto: unknown, hecho: boolean, hoy: number): Cumplimiento | null {
+  const entrega = fechaOrdenable(texto(entregado));
+  const resolucion = fechaOrdenable(texto(resuelto));
+  if (entrega && resolucion && entrega < resolucion) return CUMPLIMIENTOS.incoherente;
+  return cumplimientoDelPlazo(texto(plazo), texto(entregado), hecho, hoy);
+}
+
+export interface PasoDelReclamo {
+  paso: string;
+  /** Lo da el sistema: "hasta" es una fecha límite y "para" una citación. */
+  prefijoPlazo: "hasta" | "para" | "";
+  plazo: string;
+  /** Hora de la cita o de dónde sale el plazo. */
+  detallePlazo: string;
+  /** Lo registró el usuario. */
+  ejecutado: string;
+  nota: string;
+  cumplimiento: Cumplimiento | null;
+}
+
+export interface InstanciaDelReclamo {
+  titulo: string;
+  resultado: number | null | undefined;
+  detalleResultado: string;
+  pasos: PasoDelReclamo[];
+}
+
+function paso(
+  nombre: string,
+  prefijoPlazo: PasoDelReclamo["prefijoPlazo"],
+  plazo: unknown,
+  ejecutado: unknown,
+  nota: string,
+  cumplimiento: Cumplimiento | null,
+): PasoDelReclamo {
+  const textoPlazo = texto(plazo);
+  return { paso: nombre, prefijoPlazo: textoPlazo ? prefijoPlazo : "", plazo: textoPlazo, detallePlazo: "", ejecutado: texto(ejecutado), nota, cumplimiento };
+}
+
+/** El Formato 2 imprime como hora de la reunión la hora de la inspección: si no coinciden se dice cuál se le dio al usuario. */
+function horaDeLaReunion(reclamo: ReclamoFundadoInfundado): string {
+  const reunion = texto(reclamo.horacitacion);
+  const impresa = texto(reclamo.horainspeccionprogramada);
+  if (!reunion) return "Formato 2";
+  if (impresa && impresa !== reunion) return `a las ${reunion}; el Formato 2 imprimió ${impresa}`;
+  return `a las ${reunion} (Formato 2)`;
+}
+
+function conDetalle(pasoDelReclamo: PasoDelReclamo, detalle: string): PasoDelReclamo {
+  return { ...pasoDelReclamo, detallePlazo: pasoDelReclamo.plazo ? detalle : "" };
+}
+
+export function hoyOrdenable(): number {
+  const hoy = new Date();
+  return hoy.getFullYear() * 10000 + (hoy.getMonth() + 1) * 100 + hoy.getDate();
+}
+
+export function tieneReconsideracion(reclamo: ReclamoFundadoInfundado): boolean {
+  return reclamo.resultadoreconsideracion !== null && reclamo.resultadoreconsideracion !== undefined;
+}
+
+export function tieneApelacion(reclamo: ReclamoFundadoInfundado): boolean {
+  return texto(reclamo.estadorec) === "009";
+}
+
+/** Pasos de cada instancia con lo que da el sistema y lo ejecutado por el usuario; la ficha y el Excel salen de aquí. */
+export function instanciasDelReclamo(reclamo: ReclamoFundadoInfundado, hoy = hoyOrdenable()): InstanciaDelReclamo[] {
+  const pasoAReconsideracion = tieneReconsideracion(reclamo) || tieneApelacion(reclamo);
+  const conciliacion = texto(reclamo.fecharesolconcil);
+  const hayConciliacion = !!conciliacion || !!texto(reclamo.fechacitacion);
+  const primera: InstanciaDelReclamo = {
+    titulo: "1ª instancia (EPS)",
+    resultado: reclamo.resultadoprimera,
+    detalleResultado: etiquetaResultadoInstancia(reclamo.resultadoprimera),
+    pasos: [
+      paso("Presentado", "", "", reclamo.fecharec, "", null),
+      conDetalle(
+        paso("Inspección", "para", reclamo.fechainspeccionprogramada, reclamo.fechainspeccion,
+          texto(reclamo.fecharegistroinspeccion) && texto(reclamo.fecharegistroinspeccion) !== texto(reclamo.fechainspeccion)
+            ? `ingresada al sistema el ${texto(reclamo.fecharegistroinspeccion)}`
+            : "",
+          // Sin estado: la pantalla de inspección propone la fecha citada y casi nunca la cambian; compararlas no dice nada.
+          null),
+        texto(reclamo.horainspeccionprogramada) ? `de ${texto(reclamo.horainspeccionprogramada)} a ${texto(reclamo.horainspeccionhasta)} (Formato 2)` : "Formato 2",
+      ),
+      paso("Atención", "", "", reclamo.fechaate, "", null),
+      ...(hayConciliacion
+        ? [
+            conDetalle(
+              paso("Conciliación", "para", reclamo.fechacitacion, conciliacion,
+                conciliacion ? (Number(reclamo.asistioconciliacion) === 1 ? "asistió" : "no asistió") : "",
+                cumplimientoDeLaCita(reclamo.fechacitacion, conciliacion, hoy)),
+              horaDeLaReunion(reclamo),
+            ),
+          ]
+        : []),
+      paso("Resolución", "hasta", reclamo.fechamaxresol, reclamo.fechares, "",
+        cumplimientoDelPlazo(reclamo.fechamaxresol, reclamo.fechares, false, hoy)),
+      conDetalle(
+        paso("Notificación", "hasta", reclamo.fechalimitenotificacion, reclamo.fechanotificares, "",
+          cumplimientoDeLaNotificacion(reclamo.fechalimitenotificacion, reclamo.fechanotificares, reclamo.fechares, pasoAReconsideracion, hoy)),
+        "Formato 2",
+      ),
+    ],
+  };
+  const instancias = [primera];
+
+  if (tieneReconsideracion(reclamo)) {
+    const sinFechaDeResolucion = !texto(reclamo.fecharesolrecon) && !!texto(reclamo.fecharegistroresolrecon);
+    instancias.push({
+      titulo: "Reconsideración (EPS)",
+      resultado: reclamo.resultadoreconsideracion,
+      detalleResultado: etiquetaResultadoInstancia(reclamo.resultadoreconsideracion),
+      pasos: [
+        paso("Presentada", "", "", reclamo.fechapresentarecon, "", null),
+        paso("Resolución", "hasta", reclamo.fechamaxresolrecon, reclamo.fecharesolrecon,
+          sinFechaDeResolucion ? `no tiene fecha; se ingresó al sistema el ${texto(reclamo.fecharegistroresolrecon)}` : "",
+          cumplimientoDelPlazo(reclamo.fechamaxresolrecon, reclamo.fecharesolrecon, true, hoy)),
+        conDetalle(
+          paso("Notificación", "hasta", reclamo.fechalimitenotificarecon, reclamo.fechanotificarecon, "",
+            cumplimientoDeLaNotificacion(reclamo.fechalimitenotificarecon, reclamo.fechanotificarecon,
+              texto(reclamo.fecharesolrecon) || texto(reclamo.fecharegistroresolrecon), tieneApelacion(reclamo), hoy)),
+          "5 días hábiles después de la fecha límite para resolver",
+        ),
+      ],
+    });
+  }
+
+  if (tieneApelacion(reclamo)) {
+    const entrega = fechaOrdenable(reclamo.fechanotificaapela);
+    const registro = fechaOrdenable(reclamo.fecharesolapela);
+    instancias.push({
+      titulo: "Apelación (TRASS - SUNASS)",
+      resultado: reclamo.resultadoapelacion,
+      detalleResultado: Number(reclamo.improcedente) === 1 ? "Improcedente" : etiquetaResultadoInstancia(reclamo.resultadoapelacion),
+      pasos: [
+        paso("Presentada", "", "", reclamo.fechapresentaapela, "", null),
+        paso("Elevar a la SUNASS", "hasta", reclamo.fechamaxenvioapela, "", "no se registra la fecha de envío", null),
+        paso("Resolución del TRASS", "", "", reclamo.fecharesolapela, texto(reclamo.fecharesolapela) ? "día en que se ingresó al sistema" : "", null),
+        paso("Notificación", "", "", reclamo.fechanotificaapela, "",
+          entrega && registro && entrega < registro ? CUMPLIMIENTOS.incoherente : null),
+      ],
+    });
+  }
+  return instancias;
+}
