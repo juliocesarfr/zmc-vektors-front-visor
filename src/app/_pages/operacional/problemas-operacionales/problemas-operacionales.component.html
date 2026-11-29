@@ -1,0 +1,310 @@
+<p-toast [appendTo]="'body'"></p-toast>
+
+<div class="cd-wrapper">
+  <div class="cd-toolbar">
+    <div class="cd-title">
+      <img src="assets/images/img-medicion/writing.png" alt="operacional" />
+      <h3>PROBLEMAS OPERACIONALES <span>| Mapa</span></h3>
+    </div>
+
+    <div class="cd-toolbar-actions">
+      @if (!filtrosVisible) {
+        <div class="cd-filtros-summary">
+          @if (rangoTexto) {
+            <span class="filtro-chip ciclo"><i class="pi pi-calendar"></i> {{ rangoTexto }}</span>
+          }
+          <span class="filtro-chip sucursal"><i class="pi pi-building"></i> {{ localidadElegida === 'TODAS' ? 'Todas las localidades' : localidadElegida }}</span>
+          <span class="filtro-chip estado"><i class="pi pi-tag"></i> {{ tipoElegido === 'TODAS' ? 'Todos los tipos' : tipoElegido }}</span>
+        </div>
+      }
+      <button class="cd-toggle-filtros" (click)="toggleFiltros()" [class.active]="filtrosVisible">
+        <span class="toggle-icon-wrap">
+          <i class="pi" [class.pi-sliders-h]="!filtrosVisible" [class.pi-times]="filtrosVisible"></i>
+        </span>
+        <span class="toggle-label">{{ filtrosVisible ? 'Cerrar' : 'Filtrar datos' }}</span>
+        <i class="pi pi-chevron-down cd-chevron" [class.rotated]="filtrosVisible"></i>
+      </button>
+      <button type="button" class="btn-volver-main" (click)="volverAlMain()" title="Volver al Visor Principal de Georreferencia">
+        <i class="pi pi-arrow-left"></i>
+        <span>Volver al Principal</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="cd-filtros-panel" [class.visible]="filtrosVisible">
+    <div class="cd-filtros-inner">
+      <div class="cd-filtros">
+        <span class="p-float-label">
+          <p-datepicker
+            inputId="fecha-desde"
+            [(ngModel)]="fechaInicial"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [readonlyInput]="true"
+            [maxDate]="fechaFinal"
+            appendTo="body"
+            [style]="{ width: '170px' }"
+            [class.ng-invalid]="!hayRangoDeFechasValido"
+            [class.ng-dirty]="!hayRangoDeFechasValido"
+          ></p-datepicker>
+          <label for="fecha-desde">Fecha desde <i class="pi pi-exclamation-circle" style="color: red"></i></label>
+        </span>
+        <span class="p-float-label">
+          <p-datepicker
+            inputId="fecha-hasta"
+            [(ngModel)]="fechaFinal"
+            dateFormat="dd/mm/yy"
+            [showIcon]="true"
+            [readonlyInput]="true"
+            [minDate]="fechaInicial"
+            appendTo="body"
+            [style]="{ width: '170px' }"
+            [class.ng-invalid]="!hayRangoDeFechasValido"
+            [class.ng-dirty]="!hayRangoDeFechasValido"
+          ></p-datepicker>
+          <label for="fecha-hasta">Fecha hasta <i class="pi pi-exclamation-circle" style="color: red"></i></label>
+        </span>
+        @if (registros.length > 0) {
+          <span class="p-float-label">
+            <p-select
+              inputId="localidad"
+              [options]="listaLocalidades"
+              [(ngModel)]="localidadElegida"
+              (ngModelChange)="cambiarLocalidadOTipo()"
+              [style]="{ width: '210px' }"
+              appendTo="body"
+            >
+              <ng-template let-opcion pTemplate="item">{{ opcion === 'TODAS' ? 'Todas' : opcion }}</ng-template>
+              <ng-template let-opcion pTemplate="selectedItem">{{ opcion === 'TODAS' ? 'Todas' : opcion }}</ng-template>
+            </p-select>
+            <label for="localidad">Localidad</label>
+          </span>
+          <span class="p-float-label">
+            <p-select
+              inputId="tipo"
+              [options]="listaTipos"
+              [(ngModel)]="tipoElegido"
+              (ngModelChange)="cambiarLocalidadOTipo()"
+              [filter]="true"
+              [style]="{ width: '280px' }"
+              appendTo="body"
+            >
+              <ng-template let-opcion pTemplate="item">{{ opcion === 'TODAS' ? 'Todos' : opcion }}</ng-template>
+              <ng-template let-opcion pTemplate="selectedItem">{{ opcion === 'TODAS' ? 'Todos' : opcion }}</ng-template>
+            </p-select>
+            <label for="tipo">Tipo de problema</label>
+          </span>
+        }
+        <div class="filtros-btns">
+          <p-button (click)="procesar()" icon="pi pi-search" label="BUSCAR" severity="warn" [loading]="cargando" [disabled]="!hayRangoDeFechasValido"></p-button>
+          <p-button (click)="limpiar()" icon="pi pi-filter-slash" label="Limpiar" [outlined]="true"></p-button>
+        </div>
+      </div>
+      @if (!hayRangoDeFechasValido) {
+        <small class="p-error">La fecha desde no puede ser mayor que la fecha hasta.</small>
+      }
+    </div>
+  </div>
+
+  <div class="cd-map-container">
+    @if (cargando) {
+      <div class="map-loading-overlay">
+        <i class="pi pi-spin pi-spinner"></i>
+        <span>Cargando problemas operacionales...</span>
+      </div>
+    }
+
+    @if (registros.length > 0) {
+      <div class="cd-resumen">
+        <div class="card-resumen" title="Solicitudes con la localidad y el tipo elegidos">
+          <span class="numero">{{ totalConFiltros | number }}</span>
+          <span class="titulo">Solicitudes</span>
+        </div>
+        <div class="card-resumen filtrable ok" [class.activa]="grupoFiltrado === 'ATIEMPO'" (click)="filtrarGrupo('ATIEMPO')"
+          title="Atendidas dentro del plazo SUNASS, sobre las atendidas con plazo">
+          <span class="numero">{{ porcentajeATiempo }} %</span>
+          <span class="titulo">A tiempo ({{ conteoPorGrupo.ATIEMPO | number }})</span>
+        </div>
+        <div class="card-resumen filtrable fuera" [class.activa]="grupoFiltrado === 'FUERA'" (click)="filtrarGrupo('FUERA')"
+          title="Atendidas después del plazo SUNASS">
+          <span class="numero">{{ conteoPorGrupo.FUERA | number }}</span>
+          <span class="titulo">Fuera de plazo</span>
+        </div>
+        <div class="card-resumen filtrable pendiente" [class.activa]="grupoFiltrado === 'PENDIENTE'" (click)="filtrarGrupo('PENDIENTE')"
+          title="Solicitudes que siguen pendientes">
+          <span class="numero">{{ conteoPorGrupo.PENDIENTE | number }}</span>
+          <span class="titulo">Pendientes</span>
+        </div>
+        @if (sinCoordenadas > 0) {
+          <div class="card-resumen warn" title="Solicitudes sin coordenada: no se ven en el mapa, pero salen en el Excel">
+            <span class="numero">{{ sinCoordenadas | number }}</span>
+            <span class="titulo">Sin coord.</span>
+          </div>
+        }
+      </div>
+    }
+
+    <div id="map" #mapContainer class="map"></div>
+
+    @if (registros.length > 0 && mostrarPanel) {
+      <div class="panel-situacion">
+        <div class="ps-cabecera">
+          <span class="ps-titulo"><i class="pi pi-palette"></i> Situación</span>
+          <i class="pi pi-times ps-cerrar" (click)="mostrarPanel = false" title="Ocultar"></i>
+        </div>
+        @for (grupo of grupos; track grupo.clave) {
+          <div class="ps-fila" [class.elegida]="grupoFiltrado === grupo.clave" (click)="filtrarGrupo(grupo.clave)">
+            <span><i class="ps-punto" [style.background]="grupo.color"></i>{{ grupo.etiqueta }}</span>
+            <span class="num">{{ conteoPorGrupo[grupo.clave] | number }}</span>
+          </div>
+        }
+        <p class="ps-nota">Clic en una fila: el mapa muestra solo ese grupo.</p>
+        <div class="ps-modo">
+          <button type="button" [class.activo]="vistaMapa === 'puntos'" (click)="elegirVista('puntos')">Puntos</button>
+          <button type="button" [class.activo]="vistaMapa === 'calor'" (click)="elegirVista('calor')">Calor</button>
+        </div>
+        <div class="ps-buscar">
+          <input pInputText id="buscar-solicitud" type="text" placeholder="N° de solicitud o cód. cliente" [(ngModel)]="textoBusqueda" (keyup.enter)="buscar()" />
+          <button type="button" (click)="buscar()" title="Buscar"><i class="pi pi-search"></i></button>
+        </div>
+        <div class="ps-acciones">
+          <button type="button" (click)="abrirResumen()" [class.activo]="mostrarResumen"><i class="pi pi-chart-bar"></i> Resumen</button>
+          <button type="button" (click)="descargarExcel()"><i class="pi pi-file-excel"></i> Excel</button>
+        </div>
+        <p class="ps-nota">Ubicación: alcance particular, donde está el cliente; alcance general, el punto de la solicitud.</p>
+      </div>
+    }
+    @if (registros.length > 0 && !mostrarPanel) {
+      <button class="ps-mostrar" (click)="mostrarPanel = true" title="Mostrar la situación"><i class="pi pi-palette"></i></button>
+    }
+
+    @if (mostrarResumen) {
+      <div class="panel-resumen">
+        <div class="ps-cabecera">
+          <span class="ps-titulo"><i class="pi pi-chart-bar"></i> Resumen</span>
+          <i class="pi pi-times ps-cerrar" (click)="mostrarResumen = false" title="Cerrar"></i>
+        </div>
+        <div class="pr-tabla">
+          <table>
+            <thead><tr><th>Tipo de problema</th><th>Alcance</th><th class="d">Plazo</th><th class="d">Solicitudes</th><th class="d">A tiempo</th><th class="d">Fuera</th><th class="d">Pendientes</th></tr></thead>
+            <tbody>
+              @for (fila of resumenPorTipo; track fila.nombre) {
+                <tr [class.elegida]="tipoElegido === fila.nombre" (click)="filtrarPorTipo(fila.nombre)">
+                  <td>{{ fila.nombre }}</td><td>{{ fila.alcance }}</td><td class="d">{{ fila.plazo }}</td>
+                  <td class="d num">{{ fila.solicitudes | number }}</td>
+                  <td class="d num">{{ fila.porcentajeATiempo === null ? '' : fila.porcentajeATiempo + ' %' }}</td>
+                  <td class="d num">{{ fila.fuera | number }}</td><td class="d num">{{ fila.pendientes | number }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pr-tabla">
+          <table>
+            <thead><tr><th>Localidad</th><th class="d">Solicitudes</th><th class="d">A tiempo</th><th class="d">Fuera</th><th class="d">Pendientes</th></tr></thead>
+            <tbody>
+              @for (fila of resumenPorLocalidad; track fila.nombre) {
+                <tr [class.elegida]="localidadElegida === fila.nombre" (click)="filtrarPorLocalidad(fila.nombre)">
+                  <td>{{ fila.nombre }}</td>
+                  <td class="d num">{{ fila.solicitudes | number }}</td>
+                  <td class="d num">{{ fila.porcentajeATiempo === null ? '' : fila.porcentajeATiempo + ' %' }}</td>
+                  <td class="d num">{{ fila.fuera | number }}</td><td class="d num">{{ fila.pendientes | number }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="ps-nota">A tiempo: sobre las atendidas con plazo SUNASS. Clic en una fila: el mapa muestra solo ese tipo o esa localidad.</p>
+      </div>
+    }
+
+    <app-capas-sidebar
+      [baseLayers]="baseLayers"
+      [baseActive]="baseActive"
+      [commercialLayers]="commercialLayers"
+      (baseLayerChange)="setBaseLayer($event)"
+      (layerToggle)="toggleCommercialLayer($event)"
+      (abiertoChange)="onSidebarToggle()"
+    ></app-capas-sidebar>
+
+    @if (seleccionado; as solicitud) {
+      <div class="user-popup" (click)="$event.stopPropagation()">
+        <div class="up-header">
+          <div class="up-header-left">
+            <div class="up-header-info">
+              <span class="up-label">SOLICITUD {{ solicitud.nrosolicitud }}</span>
+              <strong class="up-name">{{ solicitud.problema }}</strong>
+            </div>
+          </div>
+          <button class="up-close" (click)="cerrarFicha()"><i class="pi pi-times"></i></button>
+        </div>
+
+        <div class="ficha-situacion" [style.border-color]="colorDe(solicitud)">
+          <span class="fs-punto" [style.background]="colorDe(solicitud)"></span>
+          <div>
+            <strong>{{ situacionTexto(solicitud) }}</strong>
+            <span>{{ alcanceTexto(solicitud) }}{{ solicitud.plazohoras ? ' · plazo ' + solicitud.plazohoras + ' h' : '' }}</span>
+          </div>
+        </div>
+
+        <div class="up-body">
+          <div class="up-section">
+            <div class="up-grid grid-2">
+              <div class="up-cell"><span class="uc-label">Recibida</span><span class="uc-val">{{ solicitud.fechasolicitud }}</span></div>
+              <div class="up-cell"><span class="uc-label">Atender hasta</span><span class="uc-val">{{ solicitud.atenderhasta }}</span></div>
+              <div class="up-cell"><span class="uc-label">Atendido el</span
+                ><span class="uc-val">{{ solicitud.atendidoel }}{{ solicitud.horas !== null && solicitud.horas !== undefined ? ' (' + solicitud.horas + ' h)' : '' }}</span></div>
+              <div class="up-cell"><span class="uc-label">Prioridad</span><span class="uc-val">{{ prioridadTexto(solicitud) }}</span></div>
+              <div class="up-cell"><span class="uc-label">Localidad</span><span class="uc-val">{{ solicitud.localidad }}</span></div>
+              <div class="up-cell"><span class="uc-label">Sector</span><span class="uc-val">{{ solicitud.sector }}</span></div>
+              <div class="up-cell full"><span class="uc-label">Descripción</span><span class="uc-val">{{ solicitud.descripcion }}</span></div>
+              @if (solicitud.norma) {
+                <div class="up-cell full"><span class="uc-label">Norma</span><span class="uc-val">{{ solicitud.norma }}</span></div>
+              }
+            </div>
+          </div>
+
+          <div class="up-section">
+            <div class="up-section-title medidor"><i class="pi pi-wrench"></i> ORDEN DE TRABAJO</div>
+            @if ((solicitud.cantidadordenes ?? 0) > 0) {
+              <div class="up-grid grid-2">
+                <div class="up-cell"><span class="uc-label">N° (última)</span
+                  ><span class="uc-val">{{ solicitud.nroorden }}{{ (solicitud.cantidadordenes ?? 0) > 1 ? ' · ' + solicitud.cantidadordenes + ' órdenes' : '' }}</span></div>
+                <div class="up-cell"><span class="uc-label">Tipo de trabajo</span><span class="uc-val">{{ solicitud.tipotrabajo }}</span></div>
+                <div class="up-cell"><span class="uc-label">Inicio</span><span class="uc-val">{{ solicitud.inicioorden }}</span></div>
+                <div class="up-cell"><span class="uc-label">Fin</span><span class="uc-val">{{ solicitud.finorden }}</span></div>
+                @if (solicitud.causa) {
+                  <div class="up-cell full"><span class="uc-label">Causa</span><span class="uc-val">{{ solicitud.causa }}</span></div>
+                }
+              </div>
+            } @else {
+              <p class="ficha-vacia">Sin orden de trabajo</p>
+            }
+            @if (solicitud.observaciondatos) {
+              <p class="ficha-observacion"><i class="pi pi-exclamation-triangle"></i> {{ solicitud.observaciondatos }}</p>
+            }
+          </div>
+
+          <div class="up-section">
+            <div class="up-section-title loc"><i class="pi pi-map-marker"></i> UBICACIÓN</div>
+            <p class="ficha-vacia">
+              {{ solicitud.origencoordenada === 'CLIENTE' ? 'Punto del cliente' : solicitud.origencoordenada === 'SOLICITUD' ? 'Punto registrado en la solicitud' : 'Sin coordenada' }}
+            </p>
+            @if (solicitud.codcliente) {
+              <button pButton type="button" icon="pi pi-search-plus" [label]="'Ver cliente ' + solicitud.codcliente" class="p-button-sm w-full btn-ver-mas" (click)="verCliente(solicitud)"></button>
+            }
+            @if (solicitud.origencoordenada) {
+              <button pButton type="button" icon="pi pi-map" label="Ver en Maps" class="p-button-sm p-button-outlined w-full" style="margin-top: 6px" (click)="abrirStreetView(solicitud)"></button>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    <app-paneles-mapa-gis
+      [controlador]="controladorGis"
+      [hayPanelDerecho]="!!seleccionado"
+      (filaElegida)="ubicarFilaEnMapa($event)"
+    ></app-paneles-mapa-gis>
+  </div>
+</div>

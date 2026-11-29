@@ -80,6 +80,20 @@ const routes: Routes = conConfigGis([
       ),
   },
   {
+    path: "catastro/avance_catastro",
+    loadComponent: () =>
+      import("../_pages/catastro/avance-catastro/avance-catastro.component").then(
+        (m) => m.AvanceCatastroComponent,
+      ),
+  },
+  {
+    path: "operacional/problemas_operacionales",
+    loadComponent: () =>
+      import("../_pages/operacional/problemas-operacionales/problemas-operacionales.component").then(
+        (m) => m.ProblemasOperacionalesComponent,
+      ),
+  },
+  {
     path: "comercializacion/consultas",
     loadComponent: () =>
       import("../_pages/comercializacion/consultas/consultas.component").then(
