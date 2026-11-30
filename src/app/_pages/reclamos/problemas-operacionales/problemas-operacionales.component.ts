@@ -41,6 +41,7 @@ import { OperacionalService } from "@host/_servicios/vektors/operacional.service
 import { ExcelService } from "@host/_servicios/reportes/excel.service";
 import {
   FiltroProblemasOperacionalesRequest,
+  OpcionFiltroOperacional,
   ProblemaOperacional,
 } from "@host/_models/vektors/Operacional/ProblemasOperacionales";
 
@@ -48,7 +49,9 @@ import { volverAlMainGeoreferencia } from "../../../shared/utils/navegacion.util
 import { ORIGENES_COORDENADA } from "../../../shared/constantes/coordenadas";
 import { CapaConsultable, ConsultaCapasGisService, GisConfigService } from "../../../core/gis";
 import { observarTamanoMapa } from "../../../shared/mapa/observar-tamano-mapa";
-import { MapEstilosFactory, RADIOS_LECTURA } from "../../../shared/mapa/mapa-estilos";
+import { AltoDeLeyenda } from "../../../shared/mapa/alto-de-leyenda";
+import { FormaPunto, MapEstilosFactory, RADIOS_FICHA, RADIOS_LECTURA } from "../../../shared/mapa/mapa-estilos";
+import { Fill, Stroke, Style, Text } from "ol/style";
 import { estaUsandoHerramientas } from "../../../shared/mapa/herramientas-medicion";
 import { MARCA_CAPA_RESALTADO } from "../../../shared/mapa/interaccion-gis";
 import { elementoPropioEn } from "../../../shared/mapa/elemento-bajo-cursor";
@@ -60,12 +63,16 @@ import { CapasSidebarComponent } from "../../../shared/components/capas-sidebar/
 import { CAPAS_BASE_UI, crearCapaOsm, crearCapaSatelital, crearCapaWms } from "../../../shared/mapa/capas";
 import { abrirGoogleStreetView, coordenadaLonLat } from "../../../shared/mapa/street-view";
 import { abrirConsultaUsuario } from "../../../shared/dialogos/consulta-usuario.dialog";
+// El mismo mínimo de reincidencia que la ventana de reclamos fundados e infundados.
+import { MINIMO_REINCIDENTE } from "../reclamos-fundados-infundados/reglas-reclamo";
 
 const TOLERANCIA_CLIC_PX = 5;
 const RADIO_CALOR_METROS = 60;
 const RADIO_CALOR_MINIMO_PX = 3;
 const RADIO_CALOR_MAXIMO_PX = 45;
 const TODAS = "TODAS";
+/** Desde este zoom el punto del cliente con varias solicitudes muestra cuántas son (como en reclamos fundados e infundados). */
+const ZOOM_MINIMO_CANTIDAD = 15;
 
 type ClaveGrupo = "ATIEMPO" | "FUERA" | "PENDIENTE" | "OTRO";
 type VistaMapa = "puntos" | "calor";
@@ -94,8 +101,32 @@ const ETIQUETAS_SITUACION: Record<string, string> = {
 
 const PRIORIDADES: Record<string, string> = { E: "Emergencia", U: "Urgente", N: "Normal" };
 
+/** Alcance SUNASS del catálogo. En el mapa, el general (problema de la red) va en cuadrado; el resto, en el predio del cliente, en círculo. */
+export interface AlcanceProblema {
+  clave: string;
+  etiqueta: string;
+  detalle: string;
+  forma: FormaPunto;
+}
+
+const ALCANCES: AlcanceProblema[] = [
+  { clave: "GENERAL", etiqueta: "GENERAL", detalle: "problema en la red", forma: "rombo" },
+  { clave: "PARTICULAR", etiqueta: "PARTICULAR", detalle: "problema en la conexión del cliente", forma: "circulo" },
+  { clave: "COMERCIAL", etiqueta: "COMERCIAL", detalle: "reclamo comercial", forma: "circulo" },
+];
+
+/** Opción de una lista de filtros; codigo 'TODAS' = sin filtro. */
+export interface OpcionLista {
+  codigo: string;
+  descripcion: string;
+}
+
 export interface ResumenProblemas {
+  /** Clave del grupo: el nombre del problema con su alcance y código (el catálogo repite nombres), o la localidad. */
+  clave: string;
   nombre: string;
+  alcanceClave: string;
+  codigoSunass: string;
   alcance: string;
   plazo: string;
   solicitudes: number;
@@ -111,6 +142,11 @@ function grupoDe(registro: ProblemaOperacional): ClaveGrupo {
   return "OTRO";
 }
 
+/** Cliente con varias solicitudes en el periodo; solo se cuenta cuando la solicitud tiene código de cliente. */
+function esReincidente(registro: ProblemaOperacional): boolean {
+  return Number(registro.solicitudescliente) >= MINIMO_REINCIDENTE;
+}
+
 function texto(valor: unknown): string {
   return String(valor ?? "").trim();
 }
@@ -122,7 +158,7 @@ const COLUMNAS_EXCEL: ColumnaListado[] = [
   { campo: "sector", titulo: "Sector", anchoExcel: 8 },
   { campo: "problema", titulo: "Tipo de problema", anchoExcel: 34 },
   { campo: "tipoproblema", titulo: "Grupo del problema", anchoExcel: 24 },
-  { campo: "alcanceTexto", titulo: "Alcance", anchoExcel: 12 },
+  { campo: "alcanceTexto", titulo: "Alcance (código SUNASS)", anchoExcel: 18 },
   { campo: "prioridadTexto", titulo: "Prioridad", anchoExcel: 12 },
   { campo: "modalidad", titulo: "Cómo llegó", anchoExcel: 16 },
   { campo: "situacionTexto", titulo: "Situación", anchoExcel: 28 },
@@ -138,6 +174,10 @@ const COLUMNAS_EXCEL: ColumnaListado[] = [
   { campo: "inicioorden", titulo: "Inicio de la orden", anchoExcel: 17 },
   { campo: "finorden", titulo: "Fin de la orden", anchoExcel: 17 },
   { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
+  { campo: "propietario", titulo: "Propietario", anchoExcel: 30 },
+  { campo: "solicitante", titulo: "Reportado por", anchoExcel: 30 },
+  { campo: "direccion", titulo: "Dirección de referencia", anchoExcel: 30 },
+  { campo: "solicitudesclienteTexto", titulo: "Solicitudes del cliente en el periodo", anchoExcel: 14 },
   { campo: "observaciondatos", titulo: "Observación de datos", anchoExcel: 34 },
   { campo: "descripcion", titulo: "Descripción", anchoExcel: 60 },
 ];
@@ -175,6 +215,10 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   private detenerObservadorMapa?: () => void;
 
   @ViewChild(CapasSidebarComponent) private capasSidebar?: CapasSidebarComponent;
+  private readonly altoDeLeyenda = new AltoDeLeyenda();
+  @ViewChild("panelSituacion") private set panelSituacion(panel: ElementRef<HTMLElement> | undefined) {
+    this.altoDeLeyenda.seguir(panel?.nativeElement);
+  }
   @ViewChild("mapContainer", { static: false }) private mapContainer!: ElementRef<HTMLDivElement>;
 
   controladorGis?: ControladorMapaGis;
@@ -189,9 +233,12 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   private satelitalLayer!: TileLayer<XYZ>;
   private registroCapas: Record<string, BaseLayer> = {};
   private puntoPorSolicitud = new Map<number, Feature>();
+  private estilosCantidad = new Map<number, Style>();
 
   readonly baseLayers = CAPAS_BASE_UI;
   readonly grupos = GRUPOS;
+  readonly minimoReincidente = MINIMO_REINCIDENTE;
+  readonly opcionesAlcance = [{ clave: TODAS, etiqueta: "TODOS" }, ...ALCANCES];
   baseActive: string | null = "osm";
   commercialLayers = [
     { id: "problemas", label: "Problemas operacionales", active: true },
@@ -211,14 +258,23 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
 
   registros: ProblemaOperacional[] = [];
   visibles: ProblemaOperacional[] = [];
-  listaLocalidades: string[] = [TODAS];
-  listaTipos: string[] = [TODAS];
+  // Filtros que se mandan al backend: se eligen antes de buscar (las listas se cargan al abrir la ventana).
+  opcionesLocalidad: OpcionLista[] = [{ codigo: TODAS, descripcion: "TODAS" }];
+  opcionesProblema: OpcionLista[] = [{ codigo: TODAS, descripcion: "TODOS" }];
+  private catalogoProblemas: OpcionFiltroOperacional[] = [];
   localidadElegida = TODAS;
-  tipoElegido = TODAS;
+  alcanceElegido = TODAS;
+  problemaElegido = TODAS;
+  /** Lo que se consultó, para los chips y el Excel (aunque luego se cambie el panel). */
+  private filtrosProcesados = { localidad: "Todas las localidades", alcance: "", problema: "Todos los tipos" };
   grupoFiltrado: ClaveGrupo | null = null;
   vistaMapa: VistaMapa = "puntos";
   conteoPorGrupo: Record<ClaveGrupo, number> = { ATIEMPO: 0, FUERA: 0, PENDIENTE: 0, OTRO: 0 };
   sinCoordenadas = 0;
+  /** Solicitudes de clientes reincidentes en lo consultado; la tarjeta filtra el mapa con ellas. */
+  deReincidentes = 0;
+  soloReincidentes = false;
+  private historialCliente: { id: number | null; registros: ProblemaOperacional[]; lista: ProblemaOperacional[] } = { id: null, registros: [], lista: [] };
 
   mostrarPanel = true;
   mostrarResumen = false;
@@ -234,6 +290,18 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
     return this.rangoProcesado;
   }
 
+  get localidadProcesada(): string {
+    return this.filtrosProcesados.localidad;
+  }
+
+  get problemaProcesado(): string {
+    return this.filtrosProcesados.problema;
+  }
+
+  get alcanceProcesado(): string {
+    return this.filtrosProcesados.alcance;
+  }
+
   get hayRangoDeFechasValido(): boolean {
     return !!this.fechaInicial && !!this.fechaFinal && this.fechaInicial <= this.fechaFinal;
   }
@@ -246,6 +314,44 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   ngOnInit(): void {
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
     this.crearMapa();
+    this.cargarFiltros();
+  }
+
+  private cargarFiltros(): void {
+    this.operacionalService
+      .listarFiltrosProblemasOperacionales()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (respuesta) => {
+          const opciones = respuesta.data ?? [];
+          this.opcionesLocalidad = [
+            { codigo: TODAS, descripcion: "TODAS" },
+            ...opciones.filter((opcion) => opcion.tipo === "LOCALIDAD").map((opcion) => ({ codigo: opcion.codigo, descripcion: opcion.descripcion })),
+          ];
+          this.catalogoProblemas = opciones.filter((opcion) => opcion.tipo === "PROBLEMA");
+          this.actualizarOpcionesProblema();
+        },
+        error: () => this.avisar("warn", "Aviso", "No se pudieron cargar las localidades y los tipos de problema"),
+      });
+  }
+
+  /** Tipos de problema del tipo de reclamo elegido; el nombre lleva su código SUNASS porque el catálogo repite nombres. */
+  private actualizarOpcionesProblema(): void {
+    const delAlcance = this.catalogoProblemas.filter((opcion) => this.alcanceElegido === TODAS || texto(opcion.alcance) === this.alcanceElegido);
+    this.opcionesProblema = [
+      { codigo: TODAS, descripcion: "TODOS" },
+      ...delAlcance.map((opcion) => ({ codigo: opcion.codigo, descripcion: this.nombreProblema(opcion) })),
+    ];
+    if (!this.opcionesProblema.some((opcion) => opcion.codigo === this.problemaElegido)) this.problemaElegido = TODAS;
+  }
+
+  private nombreProblema(opcion: OpcionFiltroOperacional): string {
+    const codigo = texto(opcion.codigosunass);
+    return codigo ? `${opcion.descripcion} (${codigo})` : opcion.descripcion;
+  }
+
+  cambiarAlcance(): void {
+    this.actualizarOpcionesProblema();
   }
 
   ngAfterViewInit(): void {
@@ -260,6 +366,7 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   }
 
   ngOnDestroy(): void {
+    this.altoDeLeyenda.detener();
     this.detenerObservadorMapa?.();
     this.controladorGis?.destruir();
     this.map?.setTarget(undefined);
@@ -286,8 +393,16 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
       fechafin: this.datePipe.transform(this.fechaFinal, "yyyy-MM-dd 23:59:59")!,
       codsuc: null,
       codcliente: null,
+      ubigeo: this.localidadElegida === TODAS ? null : this.localidadElegida,
+      alcance: this.alcanceElegido === TODAS ? null : this.alcanceElegido,
+      problemas: this.problemaElegido === TODAS ? null : this.problemaElegido,
     };
     const rango = `Del ${this.datePipe.transform(this.fechaInicial, "dd/MM/yyyy")} al ${this.datePipe.transform(this.fechaFinal, "dd/MM/yyyy")}`;
+    const filtrosPedidos = {
+      localidad: this.localidadElegida === TODAS ? "Todas las localidades" : this.descripcionDe(this.opcionesLocalidad, this.localidadElegida),
+      alcance: this.alcanceElegido === TODAS ? "" : this.etiquetaAlcance(this.alcanceElegido),
+      problema: this.problemaElegido === TODAS ? "Todos los tipos" : this.descripcionDe(this.opcionesProblema, this.problemaElegido),
+    };
     this.cargando = true;
     this.operacionalService
       .listarProblemasOperacionales(filtro)
@@ -302,8 +417,9 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
           }
           this.filtrosVisible = false;
           this.rangoProcesado = rango;
+          this.filtrosProcesados = filtrosPedidos;
           this.cargarRegistros(respuesta.data ?? []);
-          if (this.registros.length === 0) this.avisar("info", "Resultados", "No hay solicitudes en ese rango de fechas");
+          if (this.registros.length === 0) this.avisar("info", "Resultados", "No hay solicitudes con esos filtros");
         },
         error: () => {
           this.cargando = false;
@@ -316,7 +432,15 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   limpiar(): void {
     this.fechaInicial = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     this.fechaFinal = new Date();
+    this.localidadElegida = TODAS;
+    this.alcanceElegido = TODAS;
+    this.problemaElegido = TODAS;
+    this.actualizarOpcionesProblema();
     this.limpiarResultado();
+  }
+
+  private descripcionDe(opciones: OpcionLista[], codigo: string): string {
+    return opciones.find((opcion) => opcion.codigo === codigo)?.descripcion ?? "";
   }
 
   private limpiarResultado(): void {
@@ -328,11 +452,9 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
     this.puntoPorSolicitud.clear();
     this.registros = [];
     this.visibles = [];
-    this.listaLocalidades = [TODAS];
-    this.listaTipos = [TODAS];
-    this.localidadElegida = TODAS;
-    this.tipoElegido = TODAS;
     this.grupoFiltrado = null;
+    this.soloReincidentes = false;
+    this.deReincidentes = 0;
     this.conteoPorGrupo = { ATIEMPO: 0, FUERA: 0, PENDIENTE: 0, OTRO: 0 };
     this.sinCoordenadas = 0;
     this.mostrarResumen = false;
@@ -341,14 +463,16 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   private cargarRegistros(registros: ProblemaOperacional[]): void {
     this.limpiarResultado();
     this.registros = registros;
-    this.listaLocalidades = [TODAS, ...[...new Set(registros.map((r) => texto(r.localidad)).filter(Boolean))].sort()];
-    this.listaTipos = [TODAS, ...[...new Set(registros.map((r) => texto(r.problema)).filter(Boolean))].sort()];
     const puntos: Feature[] = [];
     registros.forEach((registro) => {
       const punto = crearFeaturePunto(registro as unknown as Record<string, unknown>, ORIGENES_COORDENADA.usuario);
       if (!punto) return;
       punto.set("_id", registro.id);
       punto.set("_grupo", grupoDe(registro));
+      punto.set("_forma", ALCANCES.find((alcance) => alcance.clave === texto(registro.alcance))?.forma ?? "circulo");
+      punto.set("_codcliente", registro.codcliente || null);
+      // Las solicitudes ubicadas en el cliente caen en el mismo punto: se agrupan como en reclamos fundados e infundados.
+      punto.set("_cliente", registro.origencoordenada === "CLIENTE" && registro.codcliente ? registro.codcliente : null);
       puntos.push(punto);
       this.puntoPorSolicitud.set(registro.id, punto);
     });
@@ -359,24 +483,39 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
 
   // ---------- Filtros ----------
 
-  private cumpleFiltros(registro: ProblemaOperacional, conGrupo = true): boolean {
-    if (this.localidadElegida !== TODAS && texto(registro.localidad) !== this.localidadElegida) return false;
-    if (this.tipoElegido !== TODAS && texto(registro.problema) !== this.tipoElegido) return false;
-    if (conGrupo && this.grupoFiltrado && grupoDe(registro) !== this.grupoFiltrado) return false;
-    return true;
+  /** Localidad, tipo de reclamo y tipo de problema ya vienen filtrados del backend; aquí solo queda la situación elegida. */
+  private cumpleFiltros(registro: ProblemaOperacional): boolean {
+    if (this.soloReincidentes && !esReincidente(registro)) return false;
+    return !this.grupoFiltrado || grupoDe(registro) === this.grupoFiltrado;
   }
 
-  /** Tarjetas y leyenda cuentan con localidad y tipo, sin el grupo elegido; el mapa y el Excel aplican todo. */
+  /** Tarjetas y leyenda cuentan todo lo consultado; el mapa y el Excel aplican además la situación elegida. */
   private recalcular(): void {
     const conteo: Record<ClaveGrupo, number> = { ATIEMPO: 0, FUERA: 0, PENDIENTE: 0, OTRO: 0 };
-    this.registros.forEach((registro) => {
-      if (this.cumpleFiltros(registro, false)) conteo[grupoDe(registro)]++;
-    });
+    this.registros.forEach((registro) => conteo[grupoDe(registro)]++);
     this.conteoPorGrupo = conteo;
+    this.deReincidentes = this.registros.filter(esReincidente).length;
     this.visibles = this.registros.filter((registro) => this.cumpleFiltros(registro));
     this.sinCoordenadas = this.visibles.filter((registro) => !this.puntoPorSolicitud.has(registro.id)).length;
     const idsVisibles = new Set(this.visibles.map((registro) => registro.id));
-    this.problemasLayer.getSource()!.getFeatures().forEach((punto) => punto.set("_visible", idsVisibles.has(punto.get("_id")), true));
+    // Un punto por cliente: se dibuja su solicitud más reciente (vienen ordenadas de la más nueva) con la cantidad.
+    const cantidadPorCliente = new Map<number, number>();
+    const principalPorCliente = new Map<number, number>();
+    this.problemasLayer.getSource()!.getFeatures().forEach((punto) => {
+      const cliente = punto.get("_cliente");
+      if (!cliente || !idsVisibles.has(punto.get("_id"))) return;
+      cantidadPorCliente.set(cliente, (cantidadPorCliente.get(cliente) ?? 0) + 1);
+    });
+    this.visibles.forEach((registro) => {
+      const cliente = this.puntoPorSolicitud.get(registro.id)?.get("_cliente");
+      if (cliente && !principalPorCliente.has(cliente)) principalPorCliente.set(cliente, registro.id);
+    });
+    this.problemasLayer.getSource()!.getFeatures().forEach((punto) => {
+      const cliente = punto.get("_cliente");
+      const visible = idsVisibles.has(punto.get("_id")) && (!cliente || principalPorCliente.get(cliente) === punto.get("_id"));
+      punto.set("_visible", visible, true);
+      punto.set("_cantidad", cliente ? (cantidadPorCliente.get(cliente) ?? 1) : 1, true);
+    });
     this.actualizarCalor();
     if (this.mostrarResumen) this.calcularResumen();
     if (this.seleccionado && !idsVisibles.has(this.seleccionado.id)) this.cerrarFicha();
@@ -387,9 +526,47 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
     return GRUPOS.reduce((total, grupo) => total + this.conteoPorGrupo[grupo.clave], 0);
   }
 
-  cambiarLocalidadOTipo(): void {
+  etiquetaAlcance(clave: string): string {
+    return ALCANCES.find((alcance) => alcance.clave === clave)?.etiqueta ?? "Todos los alcances";
+  }
+
+  /** Tarjeta de reincidentes: muestra solo las solicitudes de clientes reincidentes; otro clic vuelve a todas. */
+  alternarReincidentes(): void {
+    this.soloReincidentes = !this.soloReincidentes;
     this.recalcular();
     this.encuadrarVisibles();
+  }
+
+  esReincidente(registro: ProblemaOperacional): boolean {
+    return esReincidente(registro);
+  }
+
+  /** Solicitudes consultadas del mismo cliente que la de la ficha (de la más reciente a la más antigua). */
+  get solicitudesDelClienteSeleccionado(): ProblemaOperacional[] {
+    const solicitud = this.seleccionado;
+    if (!solicitud?.codcliente) return [];
+    if (this.historialCliente.id !== solicitud.id || this.historialCliente.registros !== this.registros) {
+      const lista = this.registros.filter((registro) => registro.codcliente === solicitud.codcliente);
+      this.historialCliente = { id: solicitud.id, registros: this.registros, lista };
+    }
+    return this.historialCliente.lista;
+  }
+
+  get posicionDeLaSolicitudSeleccionada(): number {
+    return this.solicitudesDelClienteSeleccionado.findIndex((registro) => registro.id === this.seleccionado?.id) + 1;
+  }
+
+  estaVisible(registro: ProblemaOperacional): boolean {
+    return this.cumpleFiltros(registro);
+  }
+
+  /** Clic en otra solicitud del mismo cliente: la ficha pasa a esa y el mapa la centra. */
+  elegirSolicitudDelHistorial(registro: ProblemaOperacional): void {
+    const punto = this.puntoPorSolicitud.get(registro.id);
+    this.seleccionado = registro;
+    this.featureSeleccionado = punto ?? null;
+    this.problemasLayer.changed();
+    if (punto) this.map.getView().animate({ center: (punto.getGeometry() as Point).getCoordinates(), duration: 500 });
   }
 
   /** Clic en la leyenda o en una tarjeta: muestra solo ese grupo; otro clic vuelve a todos. */
@@ -421,12 +598,26 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
     origen.addFeatures(elementos);
   }
 
+  /**
+   * Encuadra donde están casi todos los puntos: con 10 o más se deja fuera el 5 % más alejado de cada lado, porque unas
+   * pocas solicitudes con la coordenada mal escrita (a 10 km del resto) alejaban el mapa. Siguen en el mapa.
+   */
   private encuadrarVisibles(): void {
+    const coordenadas = this.visibles
+      .map((registro) => this.puntoPorSolicitud.get(registro.id))
+      .filter((punto): punto is Feature => !!punto)
+      .map((punto) => (punto.getGeometry() as Point).getCoordinates());
+    if (coordenadas.length === 0) return;
     const extension = createEmpty();
-    this.visibles.forEach((registro) => {
-      const punto = this.puntoPorSolicitud.get(registro.id);
-      if (punto) extend(extension, punto.getGeometry()!.getExtent());
-    });
+    if (coordenadas.length < 10) {
+      coordenadas.forEach((coordenada) => extend(extension, [coordenada[0], coordenada[1], coordenada[0], coordenada[1]]));
+    } else {
+      const equis = coordenadas.map((coordenada) => coordenada[0]).sort((a, b) => a - b);
+      const yes = coordenadas.map((coordenada) => coordenada[1]).sort((a, b) => a - b);
+      const desde = Math.floor(coordenadas.length * 0.05);
+      const hasta = Math.ceil(coordenadas.length * 0.95) - 1;
+      extend(extension, [equis[desde], yes[desde], equis[hasta], yes[hasta]]);
+    }
     if (isEmpty(extension)) return;
     this.map.getView().fit(extension, { duration: 700, maxZoom: 18, padding: [110, 110, 110, 360] });
   }
@@ -445,8 +636,6 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
       return;
     }
     if (!this.cumpleFiltros(registro)) {
-      this.localidadElegida = TODAS;
-      this.tipoElegido = TODAS;
       this.grupoFiltrado = null;
       this.recalcular();
     }
@@ -469,28 +658,40 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
   }
 
   private calcularResumen(): void {
-    const registros = this.registros.filter((registro) => this.cumpleFiltros(registro, false));
-    this.resumenPorTipo = this.agrupar(registros, (r) => texto(r.problema) || "Sin tipo", true);
-    this.resumenPorLocalidad = this.agrupar(registros, (r) => texto(r.localidad) || "Sin localidad", false);
+    this.resumenPorTipo = this.agrupar(
+      this.registros,
+      (r) => `${texto(r.problema)}|${texto(r.alcance)}|${texto(r.codigosunass)}`,
+      (r) => texto(r.problema) || "Sin tipo",
+      true,
+    );
+    this.resumenPorLocalidad = this.agrupar(this.registros, (r) => texto(r.localidad), (r) => texto(r.localidad) || "Sin localidad", false);
   }
 
-  private agrupar(registros: ProblemaOperacional[], clave: (registro: ProblemaOperacional) => string, conPlazo: boolean): ResumenProblemas[] {
+  private agrupar(
+    registros: ProblemaOperacional[],
+    clave: (registro: ProblemaOperacional) => string,
+    nombreDe: (registro: ProblemaOperacional) => string,
+    conPlazo: boolean,
+  ): ResumenProblemas[] {
     const grupos = new Map<string, ResumenProblemas>();
     registros.forEach((registro) => {
-      const nombre = clave(registro);
-      let fila = grupos.get(nombre);
+      const claveGrupo = clave(registro);
+      let fila = grupos.get(claveGrupo);
       if (!fila) {
         fila = {
-          nombre,
+          clave: claveGrupo,
+          nombre: nombreDe(registro),
+          alcanceClave: texto(registro.alcance),
+          codigoSunass: texto(registro.codigosunass),
           alcance: conPlazo ? this.alcanceTexto(registro) : "",
-          plazo: conPlazo && registro.plazohoras ? `${registro.plazohoras} h` : "",
+          plazo: conPlazo ? this.plazoTexto(registro) : "",
           solicitudes: 0,
           atiempo: 0,
           fuera: 0,
           pendientes: 0,
           porcentajeATiempo: null,
         };
-        grupos.set(nombre, fila);
+        grupos.set(claveGrupo, fila);
       }
       fila.solicitudes++;
       const grupo = grupoDe(registro);
@@ -506,14 +707,40 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
       .sort((a, b) => b.solicitudes - a.solicitudes);
   }
 
-  filtrarPorTipo(nombre: string): void {
-    this.tipoElegido = this.tipoElegido === nombre ? TODAS : nombre;
-    this.cambiarLocalidadOTipo();
+  /** Clic en un tipo del resumen: vuelve a buscar solo ese tipo de problema; otro clic busca todos. */
+  filtrarPorTipo(fila: ResumenProblemas): void {
+    const opcion = this.opcionDelResumen(fila);
+    if (!opcion) return;
+    if (this.problemaElegido === opcion.codigo) {
+      this.problemaElegido = TODAS;
+    } else {
+      this.alcanceElegido = fila.alcanceClave || TODAS;
+      this.actualizarOpcionesProblema();
+      this.problemaElegido = opcion.codigo;
+    }
+    this.procesar();
   }
 
-  filtrarPorLocalidad(nombre: string): void {
-    this.localidadElegida = this.localidadElegida === nombre ? TODAS : nombre;
-    this.cambiarLocalidadOTipo();
+  esProblemaElegido(fila: ResumenProblemas): boolean {
+    return this.problemaElegido !== TODAS && this.opcionDelResumen(fila)?.codigo === this.problemaElegido;
+  }
+
+  private opcionDelResumen(fila: ResumenProblemas): OpcionFiltroOperacional | undefined {
+    return this.catalogoProblemas.find(
+      (problema) => problema.descripcion === fila.nombre && texto(problema.alcance) === fila.alcanceClave && texto(problema.codigosunass) === fila.codigoSunass,
+    );
+  }
+
+  /** Clic en una localidad del resumen: vuelve a buscar solo esa localidad; otro clic busca todas. */
+  filtrarPorLocalidad(fila: ResumenProblemas): void {
+    const opcion = this.opcionesLocalidad.find((localidad) => localidad.descripcion === fila.nombre);
+    if (!opcion) return;
+    this.localidadElegida = this.localidadElegida === opcion.codigo ? TODAS : opcion.codigo;
+    this.procesar();
+  }
+
+  esLocalidadElegida(fila: ResumenProblemas): boolean {
+    return this.localidadElegida !== TODAS && this.descripcionDe(this.opcionesLocalidad, this.localidadElegida) === fila.nombre;
   }
 
   // ---------- Excel ----------
@@ -524,15 +751,18 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
       alcanceTexto: this.alcanceTexto(registro),
       prioridadTexto: PRIORIDADES[texto(registro.prioridad)] ?? texto(registro.prioridad),
       situacionTexto: this.situacionTexto(registro),
-      plazoTexto: registro.plazohoras ? `${registro.plazohoras} h` : "",
+      plazoTexto: this.plazoTexto(registro),
       cantidadordenes: Number(registro.cantidadordenes) > 0 ? registro.cantidadordenes : null,
+      solicitudesclienteTexto: Number(registro.solicitudescliente) > 0 ? registro.solicitudescliente : null,
     };
   }
 
   private subcabecera(): string[] {
     const filtros = [this.rangoProcesado];
-    if (this.localidadElegida !== TODAS) filtros.push(`Localidad: ${this.localidadElegida}`);
-    if (this.tipoElegido !== TODAS) filtros.push(`Tipo de problema: ${this.tipoElegido}`);
+    filtros.push(`Localidad: ${this.filtrosProcesados.localidad}`);
+    if (this.filtrosProcesados.alcance) filtros.push(`Tipo de reclamo: ${this.filtrosProcesados.alcance}`);
+    if (this.soloReincidentes) filtros.push(`Solo clientes reincidentes (${MINIMO_REINCIDENTE} o más solicitudes)`);
+    filtros.push(`Tipo de problema: ${this.filtrosProcesados.problema}`);
     if (this.grupoFiltrado) filtros.push(`Situación: ${GRUPOS.find((g) => g.clave === this.grupoFiltrado)?.etiqueta}`);
     return filtros;
   }
@@ -551,11 +781,26 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
 
   // ---------- Ficha ----------
 
+  /** Alcance según el catálogo, con su código SUNASS; el comercial es un reclamo, no un problema operacional. */
+  /** Para la ficha: el alcance con lo que significa, porque la forma del punto sola no lo dice. */
+  tipoReclamoTexto(registro: ProblemaOperacional): string {
+    const alcance = ALCANCES.find((opcion) => opcion.clave === texto(registro.alcance));
+    return alcance ? `${alcance.etiqueta} · ${alcance.detalle}` : "";
+  }
+
   alcanceTexto(registro: ProblemaOperacional): string {
-    const alcance = texto(registro.alcance);
-    if (alcance === "GENERAL") return "General";
-    if (alcance === "PARTICULAR") return "Particular";
-    return "Sin plazo en la norma";
+    const codigo = texto(registro.codigosunass);
+    const nombres: Record<string, string> = { GENERAL: "General", PARTICULAR: "Particular", COMERCIAL: "Comercial" };
+    const nombre = nombres[texto(registro.alcance)] ?? "";
+    if (!nombre) return codigo;
+    return codigo ? `${nombre} (${codigo})` : nombre;
+  }
+
+  /** Plazo como lo dice la norma: en horas, o en días cuando son días completos (la filtración: 5 días calendario). */
+  plazoTexto(registro: ProblemaOperacional): string {
+    const horas = Number(registro.plazohoras);
+    if (!horas) return "";
+    return horas > 48 && horas % 24 === 0 ? `${horas / 24} días` : `${horas} h`;
   }
 
   situacionTexto(registro: ProblemaOperacional): string {
@@ -579,6 +824,29 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
     this.problemasLayer.changed();
   }
 
+  /** Burbuja con la cantidad de solicitudes del cliente (el mismo dibujo que en reclamos fundados e infundados). */
+  private estiloCantidad(cantidad: number): Style {
+    let estilo = this.estilosCantidad.get(cantidad);
+    if (!estilo) {
+      estilo = new Style({
+        zIndex: 2,
+        text: new Text({
+          text: String(cantidad),
+          font: "800 10px Inter, system-ui, sans-serif",
+          // Abajo a la derecha: arriba va el código de cliente.
+          offsetX: 12,
+          offsetY: 11,
+          padding: [1, 4, 0, 4],
+          fill: new Fill({ color: "#ffffff" }),
+          backgroundFill: new Fill({ color: "#0f172a" }),
+          backgroundStroke: new Stroke({ color: "#ffffff", width: 1.5 }),
+        }),
+      });
+      this.estilosCantidad.set(cantidad, estilo);
+    }
+    return estilo;
+  }
+
   cerrarFicha(): void {
     this.seleccionado = null;
     this.featureSeleccionado = null;
@@ -587,7 +855,9 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
 
   verCliente(registro: ProblemaOperacional): void {
     if (!registro.codcliente) return;
-    abrirConsultaUsuario(this.dialogService, String(registro.codcliente), registro.codsuc).then((referencia) => (this.ref = referencia));
+    // La sucursal del cliente (casi siempre la del número de solicitud, pero no siempre).
+    const sucursal = registro.codsuccliente || registro.codsuc;
+    abrirConsultaUsuario(this.dialogService, String(registro.codcliente), sucursal).then((referencia) => (this.ref = referencia));
   }
 
   abrirStreetView(registro: ProblemaOperacional): void {
@@ -630,14 +900,19 @@ export class ProblemasOperacionalesComponent implements OnInit, AfterViewInit, O
         const punto = elemento as Feature;
         if (!punto.get("_visible")) return undefined;
         const grupo = GRUPOS.find((g) => g.clave === punto.get("_grupo"));
-        return this.estilos.punto({
-          forma: "circulo",
+        const cantidad = Number(punto.get("_cantidad")) || 1;
+        const cliente = punto.get("_cliente");
+        const zoom = zoomActual();
+        const estiloPunto = this.estilos.punto({
+          forma: punto.get("_forma") ?? "circulo",
           color: grupo?.color ?? "#6b7280",
-          zoom: zoomActual(),
-          seleccionado: punto === this.featureSeleccionado,
-          etiqueta: undefined,
-          ...RADIOS_LECTURA,
+          zoom,
+          seleccionado: punto === this.featureSeleccionado || (!!cliente && cliente === this.seleccionado?.codcliente),
+          // El código de cliente encima del punto al acercarse, como en reclamos fundados e infundados.
+          etiqueta: punto.get("_codcliente") ?? undefined,
+          ...(cantidad > 1 ? RADIOS_FICHA : RADIOS_LECTURA),
         });
+        return cantidad > 1 && zoom >= ZOOM_MINIMO_CANTIDAD ? [estiloPunto, this.estiloCantidad(cantidad)] : estiloPunto;
       },
     });
     this.calorLayer = new HeatmapLayer({

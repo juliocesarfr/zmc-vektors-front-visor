@@ -87,9 +87,9 @@ const routes: Routes = conConfigGis([
       ),
   },
   {
-    path: "operacional/problemas_operacionales",
+    path: "reclamos/problemas_operacionales",
     loadComponent: () =>
-      import("../_pages/operacional/problemas-operacionales/problemas-operacionales.component").then(
+      import("../_pages/reclamos/problemas-operacionales/problemas-operacionales.component").then(
         (m) => m.ProblemasOperacionalesComponent,
       ),
   },

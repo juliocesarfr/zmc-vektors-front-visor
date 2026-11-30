@@ -599,10 +599,10 @@
 }
 
 // Panel de situación abajo a la izquierda, como la leyenda de las otras ventanas.
-$alto-panel-situacion: 400px;
+$alto-panel-situacion: 340px;
 
 .cd-wrapper:has(.panel-situacion) {
-  --alto-maximo-capas: calc(100vh - var(--app-header-height, 90px) - #{$alto-barra-pantalla + 12px + 36px + 8px + 16px} - #{$alto-pie-host} - #{$alto-panel-situacion + 12px});
+  --alto-maximo-capas: calc(100vh - var(--app-header-height, 90px) - #{$alto-barra-pantalla + 12px + 36px + 8px + 16px} - #{$alto-pie-host} - var(--alto-leyenda-medido, #{$alto-panel-situacion}) - 12px);
 }
 
 %panel-oscuro {
@@ -687,6 +687,57 @@ $alto-panel-situacion: 400px;
     }
   }
 
+  .ps-detalle {
+    font-size: 10.5px;
+    color: rgba(255, 255, 255, 0.55);
+
+    summary {
+      cursor: pointer;
+      list-style: none;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      &:hover {
+        color: #ffffff;
+      }
+    }
+
+    p {
+      margin: 4px 0 0;
+    }
+  }
+
+  .ps-formas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    padding: 4px 6px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.8);
+
+    strong {
+      color: #ffffff;
+    }
+  }
+
+  .ps-forma {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 7px;
+    vertical-align: -1px;
+    border: 2px solid #ffffff;
+    border-radius: 50%;
+    background: #94a3b8;
+
+    &.cuadrado {
+      border-radius: 2px;
+    }
+  }
+
   .ps-punto {
     display: inline-block;
     width: 11px;
@@ -697,8 +748,7 @@ $alto-panel-situacion: 400px;
     border-radius: 50%;
   }
 
-  .ps-modo,
-  .ps-acciones {
+  .ps-modo {
     display: flex;
     gap: 6px;
 
@@ -720,6 +770,12 @@ $alto-panel-situacion: 400px;
       &.activo {
         color: #0f172a;
         background: $acento-mapa;
+      }
+
+      &.icono {
+        flex: none;
+        width: 30px;
+        padding: 5px 0;
       }
     }
   }
@@ -832,6 +888,10 @@ $alto-panel-situacion: 400px;
 
 // Tarjetas que filtran: un clic muestra solo ese grupo, otro vuelve a todos.
 .cd-resumen .card-resumen {
+  &.reincidente {
+    border-top-color: #b91c1c;
+  }
+
   &.ok {
     border-top-color: #34c06a;
   }
@@ -926,4 +986,107 @@ $alto-panel-situacion: 400px;
     flex: none;
     border-color: rgba(0, 0, 0, 0.35);
   }
+}
+
+// Las listas de los filtros se abren con el ancho de su campo; los nombres largos bajan de línea.
+::ng-deep .lista-filtro-operacional .p-select-option {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+// Solicitudes del mismo cliente en la ficha (como la ventana de reclamos fundados e infundados).
+.ficha-reclamos-cliente {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 14px 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  background: rgba(14, 116, 144, 0.18);
+
+  .frc-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: #f8fafc;
+  }
+
+  .frc-ayuda {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.65);
+  }
+
+  .frc-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+
+  .frc-item {
+    display: grid;
+    grid-template-columns: 10px 112px 98px minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    font-size: 11.5px;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    &.elegido {
+      border-color: #22d3ee;
+      background: rgba(34, 211, 238, 0.18);
+    }
+
+    &.fuera-de-filtro {
+      opacity: 0.5;
+    }
+
+    .ficha-punto {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+
+    .frc-numero {
+      font-weight: 800;
+    }
+
+    .frc-resultado {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: rgba(255, 255, 255, 0.7);
+    }
+  }
+
+  .ficha-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+
+    &.alerta {
+      background: #7f1d1d;
+      color: #fecaca;
+    }
+  }
+}
+
+// La barra lleva solo el número de solicitud, a lo ancho (el código SUNASS va en la línea de la situación).
+.cd-wrapper .user-popup .up-suministro {
+  grid-template-columns: minmax(0, 1fr);
 }

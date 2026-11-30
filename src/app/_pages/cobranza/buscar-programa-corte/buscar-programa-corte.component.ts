@@ -48,7 +48,9 @@ export class BuscarProgramaCorteComponent implements OnInit {
     { codigo: "003", descripcion: "ATENDIDO" },
     { codigo: "005", descripcion: "ANULADO" },
   ];
-  rangeDates: Date[] = [];
+  rangeDates: Date[] | null = [];
+  /** El rango se muestra cuando llega la fecha del servidor; si luego lo borran al escribir, el campo sigue a la vista. */
+  hayFechaServidor = false;
   programas: any[] = [];
   loading = false;
 
@@ -81,12 +83,13 @@ export class BuscarProgramaCorteComponent implements OnInit {
         const fechaini = new Date(fecha);
         fechaini.setHours(0, 0, 0, 0);
         this.rangeDates = [fechaini, fecha];
+        this.hayFechaServidor = true;
         this.cargarLista();
       });
   }
 
   cargarLista(): void {
-    if (this.rangeDates?.length < 2 || !this.rangeDates[1]) return;
+    if (!this.rangeDates?.[0] || !this.rangeDates[1]) return;
     this.loading = true;
     this.envioLista.fecha_start =
       this.validacionService.convetir_de_date_a_string(this.rangeDates[0])!;

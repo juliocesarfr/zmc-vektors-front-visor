@@ -109,7 +109,6 @@
             [(ngModel)]="fechaInicial"
             dateFormat="dd/mm/yy"
             [showIcon]="true"
-            [readonlyInput]="true"
             [maxDate]="fechaFinal"
             appendTo="body"
             [style]="{ width: '170px' }"
@@ -124,7 +123,6 @@
             [(ngModel)]="fechaFinal"
             dateFormat="dd/mm/yy"
             [showIcon]="true"
-            [readonlyInput]="true"
             [minDate]="fechaInicial"
             appendTo="body"
             [style]="{ width: '170px' }"
@@ -356,20 +354,19 @@
     <div id="map" #mapContainer class="map"></div>
 
     @if (mostrarLeyenda && hayReclamosCargados) {
-      <section class="panel-pintado" aria-label="Cómo se pinta el mapa">
+      <section #panelPintado class="panel-pintado" aria-label="Cómo se pinta el mapa">
         <div class="pp-cabecera">
-          <span>PINTAR EL MAPA POR</span>
+          <span>PINTAR EL MAPA POR{{ cargandoLotes ? ' · pintando lotes…' : '' }}</span>
           <i class="pi pi-times cerrar" (click)="mostrarLeyenda = false" title="Ocultar"></i>
         </div>
-        <div class="pp-botones">
+        <div class="pp-botones pp-modos">
           @for (opcion of modosPintado; track opcion.modo) {
-            <button type="button" [class.activo]="modoPintado === opcion.modo" (click)="elegirModoPintado(opcion.modo)">
+            <button type="button" [class.activo]="modoPintado === opcion.modo" [title]="opcion.explicacion" (click)="elegirModoPintado(opcion.modo)">
               {{ opcion.nombre }}
             </button>
           }
         </div>
-        <span class="pp-explicacion">{{ explicacionModo }}</span>
-        <div class="pp-leyenda">
+        <div class="pp-leyenda" title="Cantidad de clientes. Clic en una fila: el mapa muestra solo ese grupo.">
           @for (entrada of entradasLeyenda; track entrada.grupo.clave) {
             <button
               type="button"
@@ -386,26 +383,32 @@
             </button>
           }
         </div>
-        <span class="pp-nota">
-          La leyenda cuenta clientes{{ cargandoLotes ? ' · pintando lotes…' : '' }}. Clic en una fila: el mapa muestra
-          solo ese grupo.
-        </span>
-        <span class="pp-titulo">VER COMO</span>
-        <div class="pp-botones">
-          <button type="button" [class.activo]="vistaMapa === 'puntos'" (click)="elegirVista('puntos')">Puntos</button>
-          <button type="button" [class.activo]="vistaMapa === 'calor'" (click)="elegirVista('calor')">Calor por zona</button>
+        <div class="pp-vista">
+          <span class="pp-titulo">VER COMO</span>
+          <div class="pp-botones">
+            <button
+              type="button"
+              [class.activo]="vistaMapa === 'puntos'"
+              title="Un punto por cliente: el número dice cuántos de sus reclamos se ven con los filtros aplicados."
+              (click)="elegirVista('puntos')"
+            >
+              Puntos
+            </button>
+            <button
+              type="button"
+              [class.activo]="vistaMapa === 'calor'"
+              title="Cada cliente suma según sus reclamos (5 o más es el máximo) en unos 60 m a la redonda. Respeta los filtros y el grupo elegido."
+              (click)="elegirVista('calor')"
+            >
+              Calor
+            </button>
+          </div>
         </div>
         @if (vistaMapa === 'calor') {
           <div class="pp-calor">
             <div class="pp-calor-barra"></div>
             <div class="pp-calor-extremos"><span>Pocos reclamos</span><span>Muchos reclamos juntos</span></div>
           </div>
-          <span class="pp-nota">
-            Cada cliente suma según sus reclamos (5 o más es el máximo) en unos 60 m a la redonda. Lo rojo es donde se
-            juntan más reclamos. Respeta los filtros y el grupo elegido en la leyenda.
-          </span>
-        } @else {
-          <span class="pp-nota">Un punto por cliente: el número dice cuántos de sus reclamos se ven con los filtros aplicados.</span>
         }
         @if (zonas.length > 0) {
           <span class="pp-titulo">ZONAS CON MÁS RECLAMOS (200 m)</span>

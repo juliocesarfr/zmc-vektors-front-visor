@@ -13,8 +13,11 @@
           @if (rangoTexto) {
             <span class="filtro-chip ciclo"><i class="pi pi-calendar"></i> {{ rangoTexto }}</span>
           }
-          <span class="filtro-chip sucursal"><i class="pi pi-building"></i> {{ localidadElegida === 'TODAS' ? 'Todas las localidades' : localidadElegida }}</span>
-          <span class="filtro-chip estado"><i class="pi pi-tag"></i> {{ tipoElegido === 'TODAS' ? 'Todos los tipos' : tipoElegido }}</span>
+          <span class="filtro-chip sucursal"><i class="pi pi-building"></i> {{ localidadProcesada }}</span>
+          @if (alcanceProcesado) {
+            <span class="filtro-chip sector"><i class="pi pi-sitemap"></i> Reclamo {{ alcanceProcesado }}</span>
+          }
+          <span class="filtro-chip estado"><i class="pi pi-tag"></i> {{ problemaProcesado }}</span>
         </div>
       }
       <button class="cd-toggle-filtros" (click)="toggleFiltros()" [class.active]="filtrosVisible">
@@ -40,7 +43,6 @@
             [(ngModel)]="fechaInicial"
             dateFormat="dd/mm/yy"
             [showIcon]="true"
-            [readonlyInput]="true"
             [maxDate]="fechaFinal"
             appendTo="body"
             [style]="{ width: '170px' }"
@@ -55,7 +57,6 @@
             [(ngModel)]="fechaFinal"
             dateFormat="dd/mm/yy"
             [showIcon]="true"
-            [readonlyInput]="true"
             [minDate]="fechaInicial"
             appendTo="body"
             [style]="{ width: '170px' }"
@@ -64,37 +65,51 @@
           ></p-datepicker>
           <label for="fecha-hasta">Fecha hasta <i class="pi pi-exclamation-circle" style="color: red"></i></label>
         </span>
-        @if (registros.length > 0) {
-          <span class="p-float-label">
-            <p-select
-              inputId="localidad"
-              [options]="listaLocalidades"
-              [(ngModel)]="localidadElegida"
-              (ngModelChange)="cambiarLocalidadOTipo()"
-              [style]="{ width: '210px' }"
-              appendTo="body"
-            >
-              <ng-template let-opcion pTemplate="item">{{ opcion === 'TODAS' ? 'Todas' : opcion }}</ng-template>
-              <ng-template let-opcion pTemplate="selectedItem">{{ opcion === 'TODAS' ? 'Todas' : opcion }}</ng-template>
-            </p-select>
-            <label for="localidad">Localidad</label>
-          </span>
-          <span class="p-float-label">
-            <p-select
-              inputId="tipo"
-              [options]="listaTipos"
-              [(ngModel)]="tipoElegido"
-              (ngModelChange)="cambiarLocalidadOTipo()"
-              [filter]="true"
-              [style]="{ width: '280px' }"
-              appendTo="body"
-            >
-              <ng-template let-opcion pTemplate="item">{{ opcion === 'TODAS' ? 'Todos' : opcion }}</ng-template>
-              <ng-template let-opcion pTemplate="selectedItem">{{ opcion === 'TODAS' ? 'Todos' : opcion }}</ng-template>
-            </p-select>
-            <label for="tipo">Tipo de problema</label>
-          </span>
-        }
+        <span class="p-float-label">
+          <p-select
+            inputId="localidad"
+            [options]="opcionesLocalidad"
+            optionLabel="descripcion"
+            optionValue="codigo"
+            [(ngModel)]="localidadElegida"
+            [filter]="true"
+            [style]="{ width: '200px' }"
+            [panelStyle]="{ width: '200px' }"
+            panelStyleClass="lista-filtro-operacional"
+            appendTo="body"
+          ></p-select>
+          <label for="localidad">Localidad</label>
+        </span>
+        <span class="p-float-label">
+          <p-select
+            inputId="alcance"
+            [options]="opcionesAlcance"
+            optionLabel="etiqueta"
+            optionValue="clave"
+            [(ngModel)]="alcanceElegido"
+            (ngModelChange)="cambiarAlcance()"
+            [style]="{ width: '170px' }"
+            [panelStyle]="{ width: '170px' }"
+            panelStyleClass="lista-filtro-operacional"
+            appendTo="body"
+          ></p-select>
+          <label for="alcance">Tipo de reclamo</label>
+        </span>
+        <span class="p-float-label">
+          <p-select
+            inputId="tipo-problema"
+            [options]="opcionesProblema"
+            optionLabel="descripcion"
+            optionValue="codigo"
+            [(ngModel)]="problemaElegido"
+            [filter]="true"
+            [style]="{ width: '300px' }"
+            [panelStyle]="{ width: '300px' }"
+            panelStyleClass="lista-filtro-operacional"
+            appendTo="body"
+          ></p-select>
+          <label for="tipo-problema">Tipo de problema</label>
+        </span>
         <div class="filtros-btns">
           <p-button (click)="procesar()" icon="pi pi-search" label="BUSCAR" severity="warn" [loading]="cargando" [disabled]="!hayRangoDeFechasValido"></p-button>
           <p-button (click)="limpiar()" icon="pi pi-filter-slash" label="Limpiar" [outlined]="true"></p-button>
@@ -135,6 +150,11 @@
           <span class="numero">{{ conteoPorGrupo.PENDIENTE | number }}</span>
           <span class="titulo">Pendientes</span>
         </div>
+        <div class="card-resumen filtrable reincidente" [class.activa]="soloReincidentes" (click)="alternarReincidentes()"
+          [title]="'Solicitudes de clientes con ' + minimoReincidente + ' o más solicitudes en el periodo'">
+          <span class="numero">{{ deReincidentes | number }}</span>
+          <span class="titulo">De reincidentes ({{ minimoReincidente }}+)</span>
+        </div>
         @if (sinCoordenadas > 0) {
           <div class="card-resumen warn" title="Solicitudes sin coordenada: no se ven en el mapa, pero salen en el Excel">
             <span class="numero">{{ sinCoordenadas | number }}</span>
@@ -147,31 +167,37 @@
     <div id="map" #mapContainer class="map"></div>
 
     @if (registros.length > 0 && mostrarPanel) {
-      <div class="panel-situacion">
+      <div #panelSituacion class="panel-situacion">
         <div class="ps-cabecera">
           <span class="ps-titulo"><i class="pi pi-palette"></i> Situación</span>
           <i class="pi pi-times ps-cerrar" (click)="mostrarPanel = false" title="Ocultar"></i>
         </div>
         @for (grupo of grupos; track grupo.clave) {
-          <div class="ps-fila" [class.elegida]="grupoFiltrado === grupo.clave" (click)="filtrarGrupo(grupo.clave)">
+          <div class="ps-fila" [class.elegida]="grupoFiltrado === grupo.clave" (click)="filtrarGrupo(grupo.clave)" title="Ver solo este grupo en el mapa">
             <span><i class="ps-punto" [style.background]="grupo.color"></i>{{ grupo.etiqueta }}</span>
             <span class="num">{{ conteoPorGrupo[grupo.clave] | number }}</span>
           </div>
         }
-        <p class="ps-nota">Clic en una fila: el mapa muestra solo ese grupo.</p>
+        @if (vistaMapa === 'puntos') {
+          <div class="ps-formas">
+            <span title="Problema en la red"><i class="ps-forma cuadrado"></i><strong>General</strong> (red)</span>
+            <span title="Problema en la conexión del cliente o reclamo comercial"><i class="ps-forma"></i><strong>Particular / Comercial</strong></span>
+          </div>
+        }
         <div class="ps-modo">
           <button type="button" [class.activo]="vistaMapa === 'puntos'" (click)="elegirVista('puntos')">Puntos</button>
           <button type="button" [class.activo]="vistaMapa === 'calor'" (click)="elegirVista('calor')">Calor</button>
+          <button type="button" class="icono" (click)="abrirResumen()" [class.activo]="mostrarResumen" title="Resumen"><i class="pi pi-chart-bar"></i></button>
+          <button type="button" class="icono" (click)="descargarExcel()" title="Descargar Excel"><i class="pi pi-file-excel"></i></button>
         </div>
         <div class="ps-buscar">
           <input pInputText id="buscar-solicitud" type="text" placeholder="N° de solicitud o cód. cliente" [(ngModel)]="textoBusqueda" (keyup.enter)="buscar()" />
           <button type="button" (click)="buscar()" title="Buscar"><i class="pi pi-search"></i></button>
         </div>
-        <div class="ps-acciones">
-          <button type="button" (click)="abrirResumen()" [class.activo]="mostrarResumen"><i class="pi pi-chart-bar"></i> Resumen</button>
-          <button type="button" (click)="descargarExcel()"><i class="pi pi-file-excel"></i> Excel</button>
-        </div>
-        <p class="ps-nota">Ubicación: alcance particular, donde está el cliente; alcance general, el punto de la solicitud.</p>
+        <details class="ps-detalle">
+          <summary><i class="pi pi-info-circle"></i> ¿De dónde sale el punto?</summary>
+          <p>Con código de cliente, donde está el cliente en el GIS; sin cliente, el punto que registraron en la solicitud.</p>
+        </details>
       </div>
     }
     @if (registros.length > 0 && !mostrarPanel) {
@@ -188,8 +214,8 @@
           <table>
             <thead><tr><th>Tipo de problema</th><th>Alcance</th><th class="d">Plazo</th><th class="d">Solicitudes</th><th class="d">A tiempo</th><th class="d">Fuera</th><th class="d">Pendientes</th></tr></thead>
             <tbody>
-              @for (fila of resumenPorTipo; track fila.nombre) {
-                <tr [class.elegida]="tipoElegido === fila.nombre" (click)="filtrarPorTipo(fila.nombre)">
+              @for (fila of resumenPorTipo; track fila.clave) {
+                <tr [class.elegida]="esProblemaElegido(fila)" (click)="filtrarPorTipo(fila)">
                   <td>{{ fila.nombre }}</td><td>{{ fila.alcance }}</td><td class="d">{{ fila.plazo }}</td>
                   <td class="d num">{{ fila.solicitudes | number }}</td>
                   <td class="d num">{{ fila.porcentajeATiempo === null ? '' : fila.porcentajeATiempo + ' %' }}</td>
@@ -203,8 +229,8 @@
           <table>
             <thead><tr><th>Localidad</th><th class="d">Solicitudes</th><th class="d">A tiempo</th><th class="d">Fuera</th><th class="d">Pendientes</th></tr></thead>
             <tbody>
-              @for (fila of resumenPorLocalidad; track fila.nombre) {
-                <tr [class.elegida]="localidadElegida === fila.nombre" (click)="filtrarPorLocalidad(fila.nombre)">
+              @for (fila of resumenPorLocalidad; track fila.clave) {
+                <tr [class.elegida]="esLocalidadElegida(fila)" (click)="filtrarPorLocalidad(fila)">
                   <td>{{ fila.nombre }}</td>
                   <td class="d num">{{ fila.solicitudes | number }}</td>
                   <td class="d num">{{ fila.porcentajeATiempo === null ? '' : fila.porcentajeATiempo + ' %' }}</td>
@@ -214,7 +240,7 @@
             </tbody>
           </table>
         </div>
-        <p class="ps-nota">A tiempo: sobre las atendidas con plazo SUNASS. Clic en una fila: el mapa muestra solo ese tipo o esa localidad.</p>
+        <p class="ps-nota">A tiempo: sobre las atendidas con plazo SUNASS. Clic en una fila: vuelve a buscar solo ese tipo o esa localidad.</p>
       </div>
     }
 
@@ -231,25 +257,78 @@
       <div class="user-popup" (click)="$event.stopPropagation()">
         <div class="up-header">
           <div class="up-header-left">
+            <div class="up-avatar">
+              <img src="assets/images/img-georeferencia/usuario-icon.gif" alt="Usuario" />
+            </div>
             <div class="up-header-info">
-              <span class="up-label">SOLICITUD {{ solicitud.nrosolicitud }}</span>
-              <strong class="up-name">{{ solicitud.problema }}</strong>
+              @if (solicitud.codcliente) {
+                <span class="up-label">CLIENTE {{ solicitud.codcliente }}{{ solicitud.codsector ? ' · SECTOR ' + solicitud.codsector : '' }}</span>
+                <strong class="up-name">{{ solicitud.propietario || solicitud.solicitante }}</strong>
+              } @else {
+                <span class="up-label">SIN CÓDIGO DE CLIENTE · REPORTADO POR</span>
+                <strong class="up-name">{{ solicitud.solicitante }}</strong>
+              }
             </div>
           </div>
           <button class="up-close" (click)="cerrarFicha()"><i class="pi pi-times"></i></button>
         </div>
 
+        @if ((solicitud.solicitudescliente ?? 0) > 1) {
+          <div class="ficha-reclamos-cliente">
+            <div class="frc-cabecera">
+              <strong>{{ solicitud.solicitudescliente }} solicitudes de este cliente en el periodo</strong>
+              @if (esReincidente(solicitud)) {
+                <span class="ficha-chip alerta">Reincidente</span>
+              }
+            </div>
+            @if (solicitudesDelClienteSeleccionado.length > 1) {
+              <span class="frc-ayuda">Elija una: el detalle de abajo es de la solicitud marcada.</span>
+              <div class="frc-lista">
+                @for (otra of solicitudesDelClienteSeleccionado; track otra.id) {
+                  <button
+                    type="button"
+                    class="frc-item"
+                    [class.elegido]="otra.id === solicitud.id"
+                    [class.fuera-de-filtro]="!estaVisible(otra)"
+                    [title]="estaVisible(otra) ? 'Ver esta solicitud' : 'Ver esta solicitud (no cumple el filtro del mapa)'"
+                    (click)="elegirSolicitudDelHistorial(otra)"
+                  >
+                    <span class="ficha-punto" [style.background]="colorDe(otra)"></span>
+                    <span class="frc-numero">{{ otra.nrosolicitud }}</span>
+                    <span class="frc-fecha">{{ otra.fechasolicitud }}</span>
+                    <span class="frc-resultado">{{ otra.problema }}</span>
+                  </button>
+                }
+              </div>
+            }
+            @if (solicitudesDelClienteSeleccionado.length < (solicitud.solicitudescliente ?? 0)) {
+              <span class="frc-ayuda">Las demás no son del tipo de reclamo o de problema consultado.</span>
+            }
+          </div>
+        }
+        <div class="up-suministro">
+          <div class="up-sum-item primary">
+            <i class="pi pi-file-edit"></i>
+            <span class="up-sum-label"
+              >SOLICITUD N°{{ solicitudesDelClienteSeleccionado.length > 1 ? ' · ' + posicionDeLaSolicitudSeleccionada + ' de ' + solicitudesDelClienteSeleccionado.length : '' }}</span
+            >
+            <span class="up-sum-value">{{ solicitud.nrosolicitud }}</span>
+          </div>
+        </div>
         <div class="ficha-situacion" [style.border-color]="colorDe(solicitud)">
           <span class="fs-punto" [style.background]="colorDe(solicitud)"></span>
           <div>
             <strong>{{ situacionTexto(solicitud) }}</strong>
-            <span>{{ alcanceTexto(solicitud) }}{{ solicitud.plazohoras ? ' · plazo ' + solicitud.plazohoras + ' h' : '' }}</span>
+            <span>{{ plazoTexto(solicitud) ? 'Plazo ' + plazoTexto(solicitud) : '' }}</span>
           </div>
         </div>
 
         <div class="up-body">
           <div class="up-section">
             <div class="up-grid grid-2">
+              <div class="up-cell full"><span class="uc-label">Tipo de reclamo</span><span class="uc-val">{{ tipoReclamoTexto(solicitud) }}</span></div>
+              <div class="up-cell full"><span class="uc-label">Tipo de problema</span
+                ><span class="uc-val">{{ solicitud.problema }}{{ solicitud.codigosunass ? ' (' + solicitud.codigosunass + ')' : '' }}</span></div>
               <div class="up-cell"><span class="uc-label">Recibida</span><span class="uc-val">{{ solicitud.fechasolicitud }}</span></div>
               <div class="up-cell"><span class="uc-label">Atender hasta</span><span class="uc-val">{{ solicitud.atenderhasta }}</span></div>
               <div class="up-cell"><span class="uc-label">Atendido el</span
@@ -257,6 +336,10 @@
               <div class="up-cell"><span class="uc-label">Prioridad</span><span class="uc-val">{{ prioridadTexto(solicitud) }}</span></div>
               <div class="up-cell"><span class="uc-label">Localidad</span><span class="uc-val">{{ solicitud.localidad }}</span></div>
               <div class="up-cell"><span class="uc-label">Sector</span><span class="uc-val">{{ solicitud.sector }}</span></div>
+              @if (solicitud.codcliente && solicitud.solicitante && solicitud.solicitante !== solicitud.propietario) {
+                <div class="up-cell full"><span class="uc-label">Reportado por</span><span class="uc-val">{{ solicitud.solicitante }}</span></div>
+              }
+              <div class="up-cell full"><span class="uc-label">Dirección de referencia</span><span class="uc-val">{{ solicitud.direccion }}</span></div>
               <div class="up-cell full"><span class="uc-label">Descripción</span><span class="uc-val">{{ solicitud.descripcion }}</span></div>
               @if (solicitud.norma) {
                 <div class="up-cell full"><span class="uc-label">Norma</span><span class="uc-val">{{ solicitud.norma }}</span></div>
@@ -290,8 +373,18 @@
             <p class="ficha-vacia">
               {{ solicitud.origencoordenada === 'CLIENTE' ? 'Punto del cliente' : solicitud.origencoordenada === 'SOLICITUD' ? 'Punto registrado en la solicitud' : 'Sin coordenada' }}
             </p>
-            @if (solicitud.codcliente) {
-              <button pButton type="button" icon="pi pi-search-plus" [label]="'Ver cliente ' + solicitud.codcliente" class="p-button-sm w-full btn-ver-mas" (click)="verCliente(solicitud)"></button>
+            <button
+              pButton
+              type="button"
+              icon="pi pi-search-plus"
+              [label]="solicitud.codcliente ? 'Ver cliente ' + solicitud.codcliente : 'Ver cliente'"
+              class="p-button-sm w-full btn-ver-mas"
+              [disabled]="!solicitud.codcliente"
+              [title]="solicitud.codcliente ? 'Consulta del cliente en el sistema comercial' : 'La solicitud no tiene código de cliente'"
+              (click)="verCliente(solicitud)"
+            ></button>
+            @if (!solicitud.codcliente) {
+              <p class="ficha-vacia">Sin código de cliente: no se puede consultar.</p>
             }
             @if (solicitud.origencoordenada) {
               <button pButton type="button" icon="pi pi-map" label="Ver en Maps" class="p-button-sm p-button-outlined w-full" style="margin-top: 6px" (click)="abrirStreetView(solicitud)"></button>

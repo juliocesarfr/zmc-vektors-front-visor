@@ -67,12 +67,11 @@
         ></p-inputNumber>
         <label>Nro corte final</label>
       </span>
-      @if (rangeDates.length > 0) {
+      @if (hayFechaServidor) {
         <span class="p-float-label mt-3">
           <p-datepicker
             [(ngModel)]="rangeDates"
             selectionMode="range"
-            [readonlyInput]="true"
             class="w-full"
             dateFormat="dd/mm/yy"
             appendTo="body"

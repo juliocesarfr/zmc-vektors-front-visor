@@ -53,6 +53,7 @@ import {
   WGS84,
 } from "../../../core/gis";
 import { observarTamanoMapa } from "../../../shared/mapa/observar-tamano-mapa";
+import { AltoDeLeyenda } from "../../../shared/mapa/alto-de-leyenda";
 import { MapEstilosFactory, RADIOS_FICHA, RADIOS_LECTURA } from "../../../shared/mapa/mapa-estilos";
 import { estaUsandoHerramientas } from "../../../shared/mapa/herramientas-medicion";
 import { MARCA_CAPA_RESALTADO } from "../../../shared/mapa/interaccion-gis";
@@ -405,6 +406,10 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
   private detenerObservadorMapa?: () => void;
 
   @ViewChild(CapasSidebarComponent) private capasSidebar?: CapasSidebarComponent;
+  private readonly altoDeLeyenda = new AltoDeLeyenda();
+  @ViewChild("panelPintado") private set panelPintado(panel: ElementRef<HTMLElement> | undefined) {
+    this.altoDeLeyenda.seguir(panel?.nativeElement);
+  }
   @ViewChild("mapContainer", { static: false })
   private mapContainer!: ElementRef<HTMLDivElement>;
 
@@ -964,10 +969,6 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
     this.recalcular();
   }
 
-  get explicacionModo(): string {
-    return MODOS_PINTADO.find((opcion) => opcion.modo === this.modoPintado)?.explicacion ?? "";
-  }
-
   elegirVista(vista: VistaMapa): void {
     this.vistaMapa = vista;
     this.aplicarVisibilidadReclamos();
@@ -1169,6 +1170,7 @@ export class ReclamosFundadosInfundadosComponent implements OnInit, AfterViewIni
   }
 
   ngOnDestroy(): void {
+    this.altoDeLeyenda.detener();
     this.detenerObservadorMapa?.();
     this.controladorGis?.destruir();
     this.map?.setTarget(undefined);
