@@ -12,8 +12,9 @@ import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { of, Subscription } from "rxjs";
-import { catchError, map } from "rxjs/operators";
+import { HttpClient } from "@angular/common/http";
+import { forkJoin, Observable, of, Subscription } from "rxjs";
+import { catchError, map, switchMap } from "rxjs/operators";
 import { ButtonModule } from "primeng/button";
 import { DatePickerModule } from "primeng/datepicker";
 import { SelectModule } from "primeng/select";
@@ -133,6 +134,7 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
   private readonly recaudacionService = inject(RecaudacionService);
   private readonly carService = inject(CarService);
+  private readonly http = inject(HttpClient);
   private readonly sedeOperacionalService = inject(SedeOperacionalService);
   private readonly sucursalesService = inject(SucursalesService);
   /** Sede y sucursal del usuario que inició sesión: son las que salen elegidas por defecto. */
@@ -296,11 +298,38 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
   private cargarCars(): void {
     this.carService
       .listarCar()
-      .pipe(catchError(() => of([] as RegistroCar[])), takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        // Los backends de Administración anteriores (Iquitos, Yurimaguas) no tienen `car/listar`:
+        // ahí se piden los CAR de cada sede, que también vienen con `select * from car`.
+        catchError(() => this.carsPorSede()),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe((registros) => {
         this.registrosCar = registros || [];
         this.armarListaCars();
       });
+  }
+
+  private carsPorSede(): Observable<RegistroCar[]> {
+    return this.sedeOperacionalService.obtener_x_estareg().pipe(
+      switchMap((sedes: any[]) => {
+        const codigos = (sedes || []).map((sede) => String(sede.codsede).trim()).filter(Boolean);
+        if (codigos.length === 0) return of([] as RegistroCar[]);
+        return forkJoin(
+          codigos.map((codsede) =>
+            this.http
+              .get<{ data?: RegistroCar[] } | RegistroCar[]>(`${this.carService.urlAdministracion}drop-x-sede/${codsede}`)
+              .pipe(
+                // Responde { data: [...] } (response_generic); algunas versiones no traen codsede en cada fila.
+                map((respuesta) => (Array.isArray(respuesta) ? respuesta : respuesta?.data ?? [])),
+                map((registros) => registros.map((registro) => ({ ...registro, codsede: registro.codsede ?? codsede }))),
+                catchError(() => of([] as RegistroCar[])),
+              ),
+          ),
+        ).pipe(map((listas) => listas.flat()));
+      }),
+      catchError(() => of([] as RegistroCar[])),
+    );
   }
 
   private carsDeLaSede(): RegistroCar[] {
