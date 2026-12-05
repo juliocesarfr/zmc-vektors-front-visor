@@ -28,7 +28,7 @@ import View from "ol/View";
 import Feature from "ol/Feature";
 import Point from "ol/geom/Point";
 import TileLayer from "ol/layer/Tile";
-import VectorLayer from "ol/layer/Vector";
+import VectorImageLayer from "ol/layer/VectorImage";
 import BaseLayer from "ol/layer/Base";
 import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
@@ -83,6 +83,9 @@ import {
   textoVariacion,
 } from "./variacion-x-consumo.reglas";
 
+import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
+import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const TODOS = "ALL";
 
 const COLUMNAS_VARIACION: ColumnaListado[] = [
@@ -103,7 +106,7 @@ const COLUMNAS_VARIACION: ColumnaListado[] = [
 @Component({
   selector: "app-variacion-x-consumo",
   standalone: true,
-  imports: [
+  imports: [FotosFichaClienteComponent, 
     CommonModule,
     FormsModule,
     ButtonModule,
@@ -156,7 +159,7 @@ export class VariacionXConsumoComponent implements OnInit, AfterViewInit, OnDest
   manzanasLayer!: TileLayer<TileWMS>;
   callesLayer!: TileLayer<TileWMS>;
   rutaLecturaLayer!: TileLayer<TileWMS>;
-  clientesLayer!: VectorLayer<VectorSource>;
+  clientesLayer!: VectorImageLayer<VectorSource>;
   private registroCapas: Record<string, BaseLayer> = {};
 
   readonly baseLayers = CAPAS_BASE_UI;
@@ -175,7 +178,8 @@ export class VariacionXConsumoComponent implements OnInit, AfterViewInit, OnDest
   readonly listaAnios: { anio: string }[] = Array.from({ length: 6 }, (_, indice) => ({
     anio: String(new Date().getFullYear() - indice),
   }));
-  filtrosVisible = false;
+  // Al entrar desde el menú los filtros ya están a la vista; se cierran solos al procesar.
+  filtrosVisible = true;
   cargando = false;
   /** Se marcan en rojo los campos obligatorios recién al intentar buscar. */
   intentoBuscar = false;
@@ -509,7 +513,8 @@ export class VariacionXConsumoComponent implements OnInit, AfterViewInit, OnDest
     this.callesLayer = crearCapaWms(this.gis.urlWms(), this.gis.capa("calles"), false);
     this.rutaLecturaLayer = crearCapaWms(this.gis.urlWms(), this.gis.capa("rutaLectura"), false);
 
-    this.clientesLayer = new VectorLayer({
+    this.clientesLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       style: (feature) => {
         const grupo = this.resultados.get(feature.get("codcliente"))?.grupo ?? GRUPO_SIN_COMPARAR;
@@ -571,12 +576,14 @@ export class VariacionXConsumoComponent implements OnInit, AfterViewInit, OnDest
       },
     });
 
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = this.map.forEachFeatureAtPixel(evento.pixel, (encontrado) => encontrado, {
-        hitTolerance: 5,
-        layerFilter: (capa) => capa === this.clientesLayer && !capa.get(MARCA_CAPA_RESALTADO),
-      }) as Feature | undefined;
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
+        evento.pixel,
+        (capa) => capa === this.clientesLayer && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarCliente(feature);

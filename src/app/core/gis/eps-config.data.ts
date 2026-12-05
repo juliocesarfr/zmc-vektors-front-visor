@@ -1,4 +1,5 @@
 import {
+  ConsultaCapaGis,
   GisEpsConfig,
   GisProyeccionesConfig,
   GisVistaConfig,
@@ -66,6 +67,77 @@ const EPS_004_YURIMAGUAS: GisEpsConfig = {
   },
 };
 
+// Las fichas de catastro de Iquitos y de Requena tienen las mismas columnas y se publican juntas
+// (vistas tb_ficha_*_loreto2026 de gis_iquitos_db, con la columna `ciudad`).
+const CONSULTA_FICHA_PREDIO_LORETO: ConsultaCapaGis = {
+  campoTitulo: "suministro",
+  campoCliente: "suministro",
+  // Cada ciudad tiene su base comercial y los suministros se repiten: la ficha solo abre el cliente
+  // si es de la ciudad del sistema con que se entró (Vektors = Iquitos, VEKTORS REQUENA = Requena).
+  campoCiudad: "ciudad",
+  atributos: {
+    ciudad: "Ciudad",
+    nomb_localidad: "Localidad",
+    suministro: "Suministro",
+    cod_sector: "Sector",
+    cod_mzna: "Manzana",
+    cod_lote: "Lote",
+    nombre_via: "Vía",
+    nombre_urb: "Urbanización",
+    num_munic: "Nro. municipal",
+    ruta_lectura: "Ruta de lectura",
+    ruta_reparto: "Ruta de reparto",
+    estado_predio: "Estado del predio",
+    condicion: "Condición",
+    servicio: "Servicio",
+    cat_tarifa_1: "Categoría",
+  },
+  // Enlaces públicos a las fotos del levantamiento catastral.
+  fotos: {
+    fotografia_01_fachada_predio: "Fachada del predio",
+    fotografia_05_panoramico: "Vista panorámica",
+  },
+  campoFicha: "ficha_numero",
+  campoFecha: "fecha",
+};
+
+const CONSULTA_FICHA_AGUA_LORETO: ConsultaCapaGis = {
+  campoTitulo: "ficha_numero",
+  campoFicha: "ficha_numero",
+  campoFecha: "fecha",
+  fichaEmpiezaConCliente: true,
+  fotos: {
+    "fotografía_2_tapa_de_agua": "Tapa de la caja de agua",
+    fotografia_3_medidor: "Medidor",
+  },
+  atributos: {
+    condicion: "Condición",
+    "ubicación_caja_agua": "Ubicación",
+    "estado_conexión_agua": "Estado",
+    "diámetro_conexión_agua_potable": "Diámetro",
+    medidor: "Medidor",
+    "número_medidor": "Nro. medidor",
+    estado_medidor: "Estado del medidor",
+    marca_medidor: "Marca del medidor",
+  },
+};
+
+const CONSULTA_FICHA_ALCANTARILLADO_LORETO: ConsultaCapaGis = {
+  campoTitulo: "ficha_numero",
+  campoFicha: "ficha_numero",
+  campoFecha: "fecha",
+  fichaEmpiezaConCliente: true,
+  fotos: {
+    "fotografía_4_tapa_de_desagüe": "Tapa de la caja de desagüe",
+  },
+  atributos: {
+    "condición": "Condición",
+    "ubicación_caja_desague": "Ubicación",
+    "estado_conexión_desague": "Estado",
+    "diametro_conexión_desague": "Diámetro",
+  },
+};
+
 const EPS_004_IQUITOS: GisEpsConfig = {
   ccodeps: "004",
   descripcion: "EPS Sedaloreto - Iquitos",
@@ -73,76 +145,72 @@ const EPS_004_IQUITOS: GisEpsConfig = {
     baseUrl: "http://143.105.156.90:8080/geoserver",
     workspace: "IQUITOS",
   },
-  // Iquitos y Requena en las mismas capas (columna localidad). La ficha predio se publica desde una vista
-  // sin nombre, DNI, celular ni correo; no hay capa de calles ni de rutas.
+  // Capas publicadas desde las tablas de catastro 2026. Las fichas juntan Iquitos y Requena (mismas capas para las
+  // dos ciudades); lotes, manzanas y sectores ya traían las dos. No hay capa de calles ni de rutas.
+  // La ficha predio trae nombre, DNI, celular y correo: la consulta solo muestra campos sin datos personales.
   capas: {
-    lotes: "lotes",
-    sectoresComerciales: "sectores",
-    manzanas: "manzanas",
-    usuarios: "ficha_predio_publica",
-    centroideFicha: "ficha_predio_publica",
-    fichaAgua: "conexion_agua",
-    fichaAlcantarillado: "conexion_alcantarillado",
+    lotes: "tb_lotes_iquitos2026",
+    sectoresComerciales: "tb_sectores_iquitos2026",
+    manzanas: "tb_manzanas_iquitos2026",
+    usuarios: "tb_ficha_predio_loreto2026",
+    centroideFicha: "tb_ficha_predio_loreto2026",
+    fichaAgua: "tb_ficha_agua_loreto2026",
+    fichaAlcantarillado: "tb_ficha_alcantarillado_loreto2026",
   },
+  // Requena: se entra por la tarjeta «VEKTORS REQUENA», cuyo sistema apunta a su base comercial (siinco_rq).
+  otrasCiudades: [
+    {
+      ciudad: "REQUENA",
+      sistema: "VEKTORS REQUENA",
+      descripcion: "EPS Sedaloreto - Requena",
+      vista: { centro: [-73.848, -5.054], zoom: 16 },
+      sucursal: { codsuc: "003", nombre: "REQUENA" },
+      sede: { codsede: "003", nombre: "OFICINA REQUENA" },
+      // Solo Requena tiene red de agua levantada: se ve únicamente en VEKTORS REQUENA.
+      capasTecnicas: { tuberiasAgua: "tb_red_agua_requena" },
+      zonaTrabajo: { campoGeometria: "geom", extensionUtm: [600000, 9420000, 660000, 9470000] },
+    },
+  ],
   etiquetas: {
     fichaAgua: "Conexiones de Agua",
     fichaAlcantarillado: "Conexiones de Alcantarillado",
+    tuberiasAgua: "Red de Agua",
   },
+  // Vuelo de dron de 2026 a 2,4 cm, convertido a GeoTIFF con teselas, JPEG y vistas reducidas (/opt/ortofotos/iquitos).
+  ortofotos: [
+    {
+      id: "ortofotoIquitos2026",
+      etiqueta: "Ortofoto Iquitos 2026",
+      capa: "ortofoto_iquitos_2026",
+      extension: [-73.282936, -3.777833, -73.238619, -3.726681],
+    },
+  ],
   consultaCapas: {
     lotes: {
-      campoTitulo: "suministro",
-      atributos: { localidad: "Localidad", suministro: "Suministro" },
+      campoTitulo: "SUMINISTRO",
+      // El suministro del lote es el código de cliente: con él el buscador pinta el lote del usuario.
+      campoCliente: "SUMINISTRO",
+      atributos: { SUMINISTRO: "Suministro" },
     },
-    centroideFicha: {
-      campoTitulo: "suministro",
-      campoCliente: "suministro",
-      atributos: {
-        localidad: "Localidad",
-        suministro: "Suministro",
-        cod_sector: "Sector",
-        cod_mzna: "Manzana",
-        cod_lote: "Lote",
-        nombre_via: "Vía",
-        nombre_urb: "Urbanización",
-        num_munic: "Nro. municipal",
-        ruta_lectu: "Ruta de lectura",
-        ruta_repar: "Ruta de reparto",
-        estado_pre: "Estado del predio",
-        categoria_: "Categoría",
-      },
-    },
-    fichaAgua: {
-      campoTitulo: "ficha_nume",
-      atributos: {
-        localidad: "Localidad",
-        condicion: "Condición",
-        ubicacion: "Ubicación",
-        estado_conexion: "Estado",
-        diametro: "Diámetro",
-        medidor: "Medidor",
-        numero_medidor: "Nro. medidor",
-        estado_medidor: "Estado del medidor",
-      },
-    },
-    fichaAlcantarillado: {
-      campoTitulo: "ficha_nume",
-      atributos: {
-        localidad: "Localidad",
-        condicion: "Condición",
-        ubicacion: "Ubicación",
-        estado_conexion: "Estado",
-        diametro: "Diámetro",
-      },
-    },
+    centroideFicha: CONSULTA_FICHA_PREDIO_LORETO,
+    fichaAgua: CONSULTA_FICHA_AGUA_LORETO,
+    fichaAlcantarillado: CONSULTA_FICHA_ALCANTARILLADO_LORETO,
     sectoresComerciales: {
-      campoTitulo: "sector",
-      atributos: { localidad: "Localidad", sector: "Sector" },
+      campoTitulo: "Layer",
+      atributos: { Layer: "Sector" },
     },
     manzanas: {
-      campoTitulo: "manzana",
-      atributos: { localidad: "Localidad", manzana: "Manzana" },
+      campoTitulo: "MZ",
+      atributos: { MZ: "Manzana" },
     },
   },
+  // Las capas de lotes, manzanas y sectores traen también Requena (al oeste de x = 660000); este servidor
+  // solo atiende Iquitos: sin esto, el lote de un cliente con el mismo número se buscaba en Requena.
+  zonaTrabajo: {
+    campoGeometria: "geom",
+    extensionUtm: [660000, 9500000, 800000, 9700000],
+  },
+  usuariosDesdeFichasGeoserver: true,
   vista: {
     centro: [-73.2588, -3.7531],
     zoom: 16,
@@ -263,6 +331,148 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
       utm: "EPSG:32718", // UTM 18S
     },
   },
+  "034": {
+    ccodeps: "034",
+    descripcion: "EPS EMAQ - Quillabamba",
+    geoserver: {
+      baseUrl: "https://sysco.epsemaq.com.pe/geoserver",
+      workspace: "QUILLABAMBA",
+    },
+    // Catastro comercial y red de agua desde shapefiles (base gis_quillabamba_db). No hay polígonos de lotes ni de
+    // manzanas: el catastro es un dibujo de líneas sin atributos. Los usuarios traen solo su código de cliente.
+    capas: {
+      lotes: "lineas_catastro",
+      usuarios: "usuarios_agua",
+      centroideFicha: "usuarios_agua",
+      fichaAlcantarillado: "conexiones_alcantarillado",
+    },
+    capasTecnicas: {
+      valvulas: "valvulas_tramo",
+      valvulasHidrante: "valvulas_hidrante",
+      valvulasPurga: "valvulas_purga",
+      valvulasAire: "valvulas_aire",
+      valvulasConduccion: "valvulas_linea_conduccion",
+      hidrantes: "hidrantes",
+      esquineros: "esquineros",
+      fuentes: "erp",
+      presiones: "presion_continuidad",
+    },
+    etiquetas: {
+      lotes: "Catastro comercial",
+      usuarios: "Usuarios de agua",
+      fichaAlcantarillado: "Conexiones de alcantarillado",
+      valvulas: "Válvulas de tramo",
+      valvulasHidrante: "Válvulas de hidrante",
+      valvulasPurga: "Válvulas de purga",
+      valvulasAire: "Válvulas de aire",
+      valvulasConduccion: "Válvulas de la línea de conducción",
+      hidrantes: "Hidrantes",
+      esquineros: "Esquineros",
+      fuentes: "Estaciones reguladoras de presión",
+      presiones: "Presión y continuidad",
+    },
+    // Los mismos colores y formas del estilo publicado en GeoServer (publicar_quillabamba.sh).
+    simbolosCapas: {
+      valvulas: { forma: "punto", color: "#2563eb" },
+      valvulasHidrante: { forma: "punto", color: "#f97316" },
+      valvulasPurga: { forma: "punto", color: "#dc2626" },
+      valvulasAire: { forma: "punto", color: "#16a34a" },
+      valvulasConduccion: { forma: "punto", color: "#7c3aed" },
+      hidrantes: { forma: "area", color: "#dc2626" },
+      esquineros: { forma: "punto", color: "#475569" },
+      fuentes: { forma: "punto", color: "#0e7490" },
+      presiones: { forma: "rombo", color: "#ca8a04" },
+    },
+    usuariosDesdeFichasGeoserver: true,
+    consultaCapas: {
+      lotes: { campoTitulo: "gid", atributos: {} },
+      centroideFicha: {
+        campoTitulo: "usuario",
+        campoCliente: "usuario",
+        atributos: { usuario: "Código de cliente" },
+      },
+      fichaAlcantarillado: {
+        campoTitulo: "usuario",
+        atributos: { usuario: "Código de cliente" },
+      },
+      valvulas: {
+        campoTitulo: "cod",
+        atributos: {
+          tipo: "Tipo",
+          diametro: "Diámetro",
+          material: "Material",
+          zona: "Zona",
+          profundida: "Profundidad",
+          operativid: "Operatividad",
+          conservaci: "Conservación",
+          direccion: "Dirección",
+        },
+      },
+      valvulasHidrante: {
+        campoTitulo: "cod",
+        atributos: { tipo: "Tipo", diametro: "Diámetro", material: "Material", operativid: "Operatividad", direccion: "Dirección" },
+      },
+      valvulasPurga: {
+        campoTitulo: "cod",
+        atributos: { tipo: "Tipo", diametro: "Diámetro", material: "Material", operativid: "Operatividad", direccion: "Dirección" },
+      },
+      valvulasAire: {
+        campoTitulo: "cod",
+        atributos: { tipo: "Tipo", diametro: "Diámetro", material: "Material", operativid: "Operatividad", direccion: "Dirección" },
+      },
+      valvulasConduccion: {
+        campoTitulo: "cod_val",
+        atributos: {
+          tipo: "Tipo",
+          diametro: "Diámetro",
+          material: "Material",
+          zona: "Zona",
+          estado_con: "Conservación",
+          estado_ope: "Operatividad",
+          direccion: "Dirección",
+        },
+      },
+      hidrantes: {
+        campoTitulo: "cod",
+        atributos: {
+          tipo: "Tipo",
+          diametro: "Diámetro",
+          material: "Material",
+          operativid: "Operatividad",
+          conservaci: "Conservación",
+          direccion: "Dirección",
+        },
+      },
+      esquineros: {
+        campoTitulo: "cod_e",
+        atributos: { reserv: "Reservorio", direcc: "Dirección", z_topo: "Zona topográfica", fcha_r: "Fecha" },
+      },
+      fuentes: {
+        campoTitulo: "cod",
+        atributos: { descripcio: "Descripción", tipo: "Tipo", diametro: "Diámetro", operativid: "Operatividad", direccion: "Dirección" },
+      },
+      presiones: {
+        campoTitulo: "codigo",
+        atributos: {
+          sector: "Sector",
+          sub_sector: "Subsector",
+          zona_de_ab: "Abastecido por",
+          direccion: "Dirección",
+          presion: "Presión",
+          s_inicial: "Servicio desde",
+          s_final_en: "Servicio hasta",
+        },
+      },
+    },
+    vista: {
+      centro: [-72.6995, -12.8666],
+      zoom: 16,
+    },
+    proyecciones: {
+      mapa: "EPSG:4326",
+      utm: "EPSG:32718", // UTM 18S
+    },
+  },
   "019": {
     ccodeps: "019",
     descripcion: "EPS Selva Central",
@@ -339,6 +549,7 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
       sectoresComerciales: "fcom_sector",
       calles: "sm_sig_calles",
       usuarios: "v_com_fichas_catastrales",
+      centroideFicha: "v_com_fichas_catastrales",
       acometidaAgua: "sm_sig_acometidas_ap",
       acometidaAlcantarillado: "sm_sig_acometidas_al",
       fichaAgua: "v_com_fichas_catastrales",
@@ -398,6 +609,8 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
     ],
     // Su estilo en GeoServer es el genérico: el polígono gris tapaba el mapa y los buzones salían como cuadros rojos.
     estilosCapas: {
+      // El estilo de GeoServer son cuadros rojos que tapan el mapa; desde 1:20000 se ven los puntos.
+      centroideFicha: { forma: "punto", color: "#16a34a", escalaMaxima: 20000 },
       sectoresOperacionales: {
         forma: "area",
         color: "#0d9488",
@@ -413,6 +626,22 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
     // Columnas reales de GeoServer. Los lotes traen datos personales (DNI, teléfono, correo):
     // nunca dejarlos sin lista de atributos.
     consultaCapas: {
+      // La ficha catastral trae titular, DNI, teléfono y correo: al clic solo se lee el código de cliente
+      // y el cuadro del cliente se llena desde el sistema comercial.
+      centroideFicha: {
+        campoTitulo: "codcliente",
+        campoCliente: "codcliente",
+        atributos: {
+          codcliente: "Cód. cliente",
+          codigo_catastral: "Código catastral",
+          urbanmae: "Urbanización",
+          nrocalle: "Nro. de calle",
+          destiposervicio: "Tipo de servicio",
+          desestadoconexion_agua: "Estado de la conexión",
+          nromed: "Medidor",
+          desactividad: "Actividad",
+        },
+      },
       valvulas: {
         campoTitulo: "dc_id",
         atributos: {
@@ -579,6 +808,7 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
         },
       },
     },
+    usuariosDesdeFichasGeoserver: true,
     // Plaza Mayor de Tarapoto.
     vista: {
       centro: [-76.3601, -6.4874],

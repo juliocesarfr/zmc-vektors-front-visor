@@ -1,13 +1,14 @@
 import { Injectable, inject } from "@angular/core";
 import { HttpBackend, HttpClient } from "@angular/common/http";
 import { forkJoin, Observable, of } from "rxjs";
-import { catchError, map } from "rxjs/operators";
+import { catchError, map, switchMap } from "rxjs/operators";
 import GeoJSON from "ol/format/GeoJSON";
 import { get as obtenerProyeccion } from "ol/proj";
 import type View from "ol/View";
 import type TileLayer from "ol/layer/Tile";
 import type TileWMS from "ol/source/TileWMS";
 import type Geometry from "ol/geom/Geometry";
+import type SimpleGeometry from "ol/geom/SimpleGeometry";
 import type { Coordinate } from "ol/coordinate";
 import type { Extent } from "ol/extent";
 import type { ProjectionLike } from "ol/proj";
@@ -15,6 +16,12 @@ import type { ProjectionLike } from "ol/proj";
 import { CapaGisId } from "./gis-config.model";
 import { GisConfigService } from "./gis-config.service";
 import { formatoFechaCorta } from "../../shared/utils/fechas.utils";
+
+/**
+ * Propiedad de una capa WMS que pide varias capas de GeoServer en la misma tesela: nombre (sin workspace) -> rol,
+ * para que al hacer clic cada elemento salga con el rol de su capa y no con el de la fuente.
+ */
+export const PROPIEDAD_ROLES_POR_CAPA = "rolesPorCapa";
 
 export interface CapaConsultable {
   rol: CapaGisId;
@@ -24,6 +31,12 @@ export interface CapaConsultable {
 export interface AtributoGis {
   etiqueta: string;
   valor: string;
+}
+
+/** Foto de una ficha, publicada como enlace en una columna de GeoServer. */
+export interface FotoGis {
+  etiqueta: string;
+  url: string;
 }
 
 /** Un valor por el que se puede filtrar una capa, con todas las formas en que está escrito en GeoServer. */
@@ -62,6 +75,8 @@ export interface ElementoGis {
   /** Identificador del elemento ("E0898TPV01"); si la capa no lo tiene, el rótulo de la capa. */
   titulo: string;
   atributos: AtributoGis[];
+  /** Fotos de la ficha (fachada, medidor, tapa…); vacío si la capa no las declara. */
+  fotos: FotoGis[];
   /** En la proyección del mapa, para resaltarlo. */
   geometria?: Geometry;
 }
@@ -75,6 +90,10 @@ interface RespuestaGeoServer {
 }
 
 const MAXIMO_ELEMENTOS = 10;
+// Puntos que se traen de cada capa dentro de un lote clicado (un lote con muchos departamentos o conexiones).
+const MAXIMO_PUNTOS_EN_LOTE = 50;
+// Fichas que se revisan por suministro para elegir la más reciente.
+const FICHAS_POR_CLIENTE = 20;
 
 // Píxeles de tolerancia alrededor del clic: una válvula es un punto diminuto y sin margen casi nunca se acierta.
 const TOLERANCIA_PX = 8;
@@ -254,7 +273,8 @@ export class ConsultaCapasGisService {
       for (const nombre of nombresCapa) {
         nombres.push(nombre);
         filtros.push(parametros["CQL_FILTER"] ? String(parametros["CQL_FILTER"]) : SIN_FILTRO_CQL);
-        rolPorNombre.set(this.sinWorkspace(nombre), rol);
+        const rolesDeLaCapa = capa.get(PROPIEDAD_ROLES_POR_CAPA) as Record<string, CapaGisId> | undefined;
+        rolPorNombre.set(this.sinWorkspace(nombre), rolesDeLaCapa?.[this.sinWorkspace(nombre)] ?? rol);
       }
     }
     if (nombres.length === 0) return of([]);
@@ -286,8 +306,12 @@ export class ConsultaCapasGisService {
             this.aElementoGis(elemento, rolPorNombre, proyeccionDatos, vista.getProjection()),
           )
           .filter((elemento) => this.contieneSiEsPoligono(elemento, coordenada));
-        return this.titulosUnicos(this.ordenarPorCercania(elementos, coordenada));
+        return this.ordenarPorCercania(elementos, coordenada);
       }),
+      switchMap((elementos) =>
+        this.agregarPuntosDelLote(elementos, nombres, filtros, rolPorNombre, vista.getProjection()),
+      ),
+      map((elementos) => this.titulosUnicos(elementos)),
       catchError((error) => {
         console.warn("[GIS] No se pudo consultar GetFeatureInfo.", error);
         return of([]);
@@ -481,8 +505,103 @@ export class ConsultaCapasGisService {
       capa: etiquetaCapa,
       titulo: identificador || etiquetaCapa,
       atributos: this.atributosVisibles(rol, propiedades),
+      fotos: this.fotosDe(rol, propiedades),
       geometria: this.leerGeometria(elemento?.geometry, proyeccionDatos, proyeccionMapa),
     };
+  }
+
+  /** Fotos declaradas de la capa que traen un enlace válido. */
+  private fotosDe(rol: CapaGisId, propiedades: Record<string, unknown>): FotoGis[] {
+    const fotos = this.gis.consultaCapa(rol).fotos ?? {};
+    return Object.entries(fotos)
+      .map(([campo, etiqueta]) => ({ etiqueta, url: String(propiedades[campo] ?? "").trim() }))
+      .filter((foto) => /^https?:\/\//i.test(foto.url));
+  }
+
+  /**
+   * Fotos de las fichas de un cliente (predio por su suministro, y agua y alcantarillado por el número de ficha).
+   * Vacío si la EPS no declara fotos o el cliente no tiene ficha.
+   */
+  fotosDeCliente(codcliente: string): Observable<FotoGis[]> {
+    const ficha = this.gis.consultaCapa("centroideFicha");
+    if (!ficha.campoCliente || !ficha.fotos || !/^\d+$/.test(codcliente)) return of([]);
+
+    const campoFicha = ficha.campoFicha ?? ficha.campoTitulo;
+    const columnasPredio = [
+      ...Object.keys(ficha.fotos),
+      ...(campoFicha ? [campoFicha] : []),
+      ...(ficha.campoFecha ? [ficha.campoFecha] : []),
+    ];
+    const url = this.gis.urlGetFeature("centroideFicha", `${ficha.campoCliente}='${codcliente}'`, {
+      propertyName: columnasPredio.join(","),
+      maxFeatures: String(FICHAS_POR_CLIENTE),
+    });
+    if (!url) return of([]);
+
+    return this.http.get<RespuestaGeoServer>(url).pipe(
+      switchMap((respuesta) => {
+        // Un suministro puede tener varias fichas: se toman las fotos de la más reciente.
+        const fichas = (respuesta.features ?? []).map((elemento) => elemento?.properties ?? {});
+        const campoFecha = ficha.campoFecha;
+        if (campoFecha) fichas.sort((a, b) => String(b[campoFecha] ?? "").localeCompare(String(a[campoFecha] ?? "")));
+        const propiedades = fichas[0] ?? {};
+        const fotosPredio = this.fotosDe("centroideFicha", propiedades);
+        const numeroFicha = campoFicha ? String(propiedades[campoFicha] ?? "").trim() : "";
+        if (!numeroFicha) return of(fotosPredio);
+        const conexiones = (["fichaAgua", "fichaAlcantarillado"] as CapaGisId[]).map((rol) =>
+          this.fotosDeConexion(rol, numeroFicha).pipe(
+            switchMap((fotos) => (fotos.length ? of(fotos) : this.fotosDeConexionPorCliente(rol, codcliente))),
+          ),
+        );
+        return forkJoin(conexiones).pipe(map((listas) => [...fotosPredio, ...listas.flat()]));
+      }),
+      catchError((error) => {
+        console.warn("[GIS] No se pudieron traer las fotos del cliente.", error);
+        return of([]);
+      }),
+    );
+  }
+
+  private fotosDeConexion(rol: CapaGisId, numeroFicha: string): Observable<FotoGis[]> {
+    const consulta = this.gis.consultaCapa(rol);
+    const campo = consulta.campoFicha ?? consulta.campoTitulo;
+    if (!consulta.fotos || !campo || !this.gis.tieneCapa(rol)) return of([]);
+    const url = this.gis.urlGetFeature(rol, `${campo}='${numeroFicha.replace(/'/g, "''")}'`, {
+      propertyName: Object.keys(consulta.fotos).join(","),
+      maxFeatures: "1",
+    });
+    if (!url) return of([]);
+    return this.http.get<RespuestaGeoServer>(url).pipe(
+      map((respuesta) => this.fotosDe(rol, respuesta.features?.[0]?.properties ?? {})),
+      catchError(() => of([])),
+    );
+  }
+
+  /** Fotos de la ficha de agua o alcantarillado más reciente del cliente, cuando no comparte número con la del predio. */
+  private fotosDeConexionPorCliente(rol: CapaGisId, codcliente: string): Observable<FotoGis[]> {
+    const consulta = this.gis.consultaCapa(rol);
+    const campo = consulta.campoFicha ?? consulta.campoTitulo;
+    if (!consulta.fichaEmpiezaConCliente || !consulta.fotos || !campo || !this.gis.tieneCapa(rol)) return of([]);
+    const prefijo = `${codcliente.replace(/^0+/, "")}_`;
+    if (prefijo === "_") return of([]);
+    const columnas = [...Object.keys(consulta.fotos), campo, ...(consulta.campoFecha ? [consulta.campoFecha] : [])];
+    // En LIKE el guion bajo vale por cualquier carácter: el prefijo exacto se comprueba después.
+    const url = this.gis.urlGetFeature(rol, `${campo} LIKE '${prefijo}%'`, {
+      propertyName: columnas.join(","),
+      maxFeatures: String(FICHAS_POR_CLIENTE),
+    });
+    if (!url) return of([]);
+    return this.http.get<RespuestaGeoServer>(url).pipe(
+      map((respuesta) => {
+        const campoFecha = consulta.campoFecha;
+        const fichas = (respuesta.features ?? [])
+          .map((elemento) => elemento?.properties ?? {})
+          .filter((propiedades) => String(propiedades[campo] ?? "").startsWith(prefijo));
+        if (campoFecha) fichas.sort((a, b) => String(b[campoFecha] ?? "").localeCompare(String(a[campoFecha] ?? "")));
+        return this.fotosDe(rol, fichas[0] ?? {});
+      }),
+      catchError(() => of([])),
+    );
   }
 
   // Si GeoServer responde en una proyección que OpenLayers no conoce, el elemento se muestra sin resaltarlo.
@@ -512,6 +631,85 @@ export class ConsultaCapasGisService {
       if (Number.isFinite(valor)) return valor;
     }
     return 0;
+  }
+
+  /**
+   * Si el clic cayó en un lote, agrega los puntos de las capas visibles (fichas, conexiones, usuarios) que están
+   * dentro de ese lote: con la tolerancia del clic solo llegaba el punto más cercano y los demás del lote no se veían.
+   */
+  private agregarPuntosDelLote(
+    elementos: ElementoGis[],
+    nombres: string[],
+    filtros: string[],
+    rolPorNombre: Map<string, CapaGisId>,
+    proyeccionMapa: ProjectionLike,
+  ): Observable<ElementoGis[]> {
+    const lote = elementos.find(
+      (elemento) => elemento.rol === "lotes" && PRIORIDAD_GEOMETRIA[elemento.geometria?.getType() ?? ""] === PRIORIDAD_POLIGONO,
+    );
+    const nombreLotes = this.sinWorkspace(this.gis.capa("lotes") ?? "");
+    const capasDePuntos = nombres
+      .map((nombre, posicion) => ({ nombre, filtro: filtros[posicion] }))
+      .filter(({ nombre }) => this.sinWorkspace(nombre) !== nombreLotes);
+    if (!lote?.geometria || capasDePuntos.length === 0) return of(elementos);
+
+    const geometriaLote = lote.geometria;
+    const codigoProyeccion = obtenerProyeccion(proyeccionMapa)?.getCode() ?? String(proyeccionMapa);
+    const [minimoX, minimoY, maximoX, maximoY] = geometriaLote.getExtent();
+    const campoGeometria = this.gis.otraCiudadActiva?.zonaTrabajo.campoGeometria ?? this.gis.config.zonaTrabajo?.campoGeometria;
+
+    const pedidos = capasDePuntos.map(({ nombre, filtro }) => {
+      const parametros = new URLSearchParams({
+        service: "WFS",
+        version: "1.0.0",
+        request: "GetFeature",
+        typeName: nombre,
+        outputFormat: "application/json",
+        srsName: codigoProyeccion,
+        maxFeatures: String(MAXIMO_PUNTOS_EN_LOTE),
+      });
+      const caja = `${minimoX},${minimoY},${maximoX},${maximoY}`;
+      // WFS no acepta bbox y CQL_FILTER juntos: con el filtro de la capa, el recuadro del lote va dentro del CQL.
+      if (filtro !== SIN_FILTRO_CQL && campoGeometria) {
+        parametros.set("CQL_FILTER", `BBOX(${campoGeometria},${caja},'${codigoProyeccion}') AND (${filtro})`);
+      } else {
+        parametros.set("bbox", `${caja},${codigoProyeccion}`);
+      }
+      return this.http.get<RespuestaGeoServer>(`${this.gis.urlWfs()}?${parametros}`).pipe(
+        catchError(() => of<RespuestaGeoServer>({})),
+      );
+    });
+
+    return forkJoin(pedidos).pipe(
+      map((respuestas) => {
+        const ya = new Set(elementos.map((elemento) => this.claveElemento(elemento)));
+        const nuevos: ElementoGis[] = [];
+        for (const respuesta of respuestas) {
+          const proyeccionDatos = respuesta.crs?.properties?.name;
+          for (const elemento of respuesta.features ?? []) {
+            const elementoGis = this.aElementoGis(elemento, rolPorNombre, proyeccionDatos, proyeccionMapa);
+            const geometria = elementoGis.geometria;
+            if (!geometria || PRIORIDAD_GEOMETRIA[geometria.getType()] !== 0) continue;
+            const punto = (geometria as SimpleGeometry).getFirstCoordinate();
+            if (!geometriaLote.intersectsCoordinate(punto)) continue;
+            const clave = this.claveElemento(elementoGis);
+            if (ya.has(clave)) continue;
+            ya.add(clave);
+            nuevos.push(elementoGis);
+          }
+        }
+        // Los puntos primero (como en el clic), luego el lote.
+        const puntos = elementos.filter((elemento) => elemento !== lote);
+        return [...puntos, ...nuevos, lote];
+      }),
+      catchError(() => of(elementos)),
+    );
+  }
+
+  // Mismo elemento si es de la misma capa y está en el mismo lugar (a centímetros).
+  private claveElemento(elemento: ElementoGis): string {
+    const coordenada = elemento.geometria ? elemento.geometria.getClosestPoint([0, 0]) : [];
+    return `${elemento.rol}|${elemento.titulo}|${coordenada.map((valor) => valor.toFixed(7)).join(",")}`;
   }
 
   // La tolerancia sirve para atinarle a un punto o a una línea; en un polígono traería al lote vecino.

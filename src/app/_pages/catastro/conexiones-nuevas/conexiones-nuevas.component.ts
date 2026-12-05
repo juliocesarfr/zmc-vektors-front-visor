@@ -35,7 +35,7 @@ import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
 import TileWMS from "ol/source/TileWMS";
 import View from "ol/View";
-import VectorLayer from "ol/layer/Vector";
+import VectorImageLayer from "ol/layer/VectorImage";
 import VectorSource from "ol/source/Vector";
 import Feature from "ol/Feature";
 import { containsCoordinate, createEmpty, extend, Extent, isEmpty } from "ol/extent";
@@ -80,6 +80,9 @@ import {
   LeyendaGruposComponent,
 } from "../../../shared/components/leyenda-grupos/leyenda-grupos.component";
 
+import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
+import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 // Relleno del lote semitransparente: debajo se siguen viendo las calles y el número del lote.
 const OPACIDAD_RELLENO_LOTE = 0.45;
 
@@ -124,7 +127,7 @@ const COLUMNAS_SHAPE_CONEXIONES: ColumnaShape[] = [
 @Component({
   selector: "app-conexiones-nuevas",
   standalone: true,
-  imports: [
+  imports: [FotosFichaClienteComponent, 
     CapasSidebarComponent,
     PanelesMapaGisComponent,
     CommonModule,
@@ -167,8 +170,8 @@ export class ConexionesNuevasComponent
   private mapContainer!: ElementRef<HTMLDivElement>;
 
   map!: OlMap;
-  conexionesLayer!: VectorLayer<VectorSource>;
-  lotesConexionesLayer!: VectorLayer<VectorSource>;
+  conexionesLayer!: VectorImageLayer<VectorSource>;
+  lotesConexionesLayer!: VectorImageLayer<VectorSource>;
   lotesLayer!: TileLayer<TileWMS>;
   sectoresComercialesLayer!: TileLayer<TileWMS>;
   callesLayer!: TileLayer<TileWMS>;
@@ -177,9 +180,10 @@ export class ConexionesNuevasComponent
   satelitalLayer!: TileLayer<XYZ>;
 
   private registroCapas: Record<string, BaseLayer> = {};
-  private capasVector: VectorLayer<VectorSource>[] = [];
+  private capasVector: VectorImageLayer<VectorSource>[] = [];
 
-  filtrosVisible = false;
+  // Al entrar desde el menú los filtros ya están a la vista; se cierran solos al procesar.
+  filtrosVisible = true;
   baseActive: string | null = "osm";
   cargando = false;
   descargandoShape = false;
@@ -707,7 +711,8 @@ export class ConexionesNuevasComponent
       return grupo && (!this.grupoFiltrado || grupo.clave === this.grupoFiltrado) ? grupo : null;
     };
 
-    this.conexionesLayer = new VectorLayer({
+    this.conexionesLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       visible: true,
       zIndex: 20,
@@ -726,7 +731,8 @@ export class ConexionesNuevasComponent
     });
 
     // La conexión proyectada va con borde punteado, como el rayado del GIS.
-    this.lotesConexionesLayer = new VectorLayer({
+    this.lotesConexionesLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       visible: true,
       zIndex: 10,
@@ -838,12 +844,14 @@ export class ConexionesNuevasComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = this.map.forEachFeatureAtPixel(evento.pixel, (f) => f, {
-        hitTolerance: 5,
-        layerFilter: (capa: any) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO),
-      }) as Feature | undefined;
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
+        evento.pixel,
+        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarFeature(feature);
@@ -914,6 +922,8 @@ export class ConexionesNuevasComponent
   /** Muestra lo que tendrá el shape y descarga solo si el usuario confirma. */
   descargarShape(): void {
     if (this.descargandoShape) return;
+    // Lo seleccionado (lote del clic o predio buscado) no queda resaltado al descargar.
+    this.controladorGis?.quitarSeleccion();
     const extension = this.map.getView().calculateExtent(this.map.getSize());
     const capasGis = [
       ...this.capasComercialesConsultables(),

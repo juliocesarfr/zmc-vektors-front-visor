@@ -12,8 +12,9 @@ import { CommonModule } from "@angular/common";
 import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
-import { of, Subscription } from "rxjs";
-import { catchError, map } from "rxjs/operators";
+import { HttpClient } from "@angular/common/http";
+import { forkJoin, Observable, of, Subscription } from "rxjs";
+import { catchError, map, switchMap } from "rxjs/operators";
 import { ButtonModule } from "primeng/button";
 import { DatePickerModule } from "primeng/datepicker";
 import { SelectModule } from "primeng/select";
@@ -29,7 +30,7 @@ import Point from "ol/geom/Point";
 import LineString from "ol/geom/LineString";
 import { circular } from "ol/geom/Polygon";
 import TileLayer from "ol/layer/Tile";
-import VectorLayer from "ol/layer/Vector";
+import VectorImageLayer from "ol/layer/VectorImage";
 import BaseLayer from "ol/layer/Base";
 import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
@@ -78,6 +79,9 @@ import {
   textoDistancia,
 } from "./cobertura-x-car.reglas";
 
+import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
+import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const TODOS = "ALL";
 
 /** Columnas de la tabla y del Excel de los clientes del área dibujada y de los que no tienen coordenadas. */
@@ -108,7 +112,7 @@ const COLUMNAS_RESUMEN: ColumnaListado[] = [
 @Component({
   selector: "app-cobertura-x-car",
   standalone: true,
-  imports: [
+  imports: [FotosFichaClienteComponent, 
     CommonModule,
     FormsModule,
     ButtonModule,
@@ -131,6 +135,7 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
   private readonly recaudacionService = inject(RecaudacionService);
   private readonly carService = inject(CarService);
+  private readonly http = inject(HttpClient);
   private readonly sedeOperacionalService = inject(SedeOperacionalService);
   private readonly sucursalesService = inject(SucursalesService);
   /** Sede y sucursal del usuario que inició sesión: son las que salen elegidas por defecto. */
@@ -158,10 +163,10 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
   sectoresComercialesLayer!: TileLayer<TileWMS>;
   manzanasLayer!: TileLayer<TileWMS>;
   callesLayer!: TileLayer<TileWMS>;
-  carsLayer!: VectorLayer<VectorSource>;
-  clientesLayer!: VectorLayer<VectorSource>;
-  alcanceLayer!: VectorLayer<VectorSource>;
-  lineasLayer!: VectorLayer<VectorSource>;
+  carsLayer!: VectorImageLayer<VectorSource>;
+  clientesLayer!: VectorImageLayer<VectorSource>;
+  alcanceLayer!: VectorImageLayer<VectorSource>;
+  lineasLayer!: VectorImageLayer<VectorSource>;
   private registroCapas: Record<string, BaseLayer> = {};
 
   readonly baseLayers = CAPAS_BASE_UI;
@@ -177,7 +182,8 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
     { id: "calles", label: "Calles", active: false, simbolo: { forma: "linea", color: "#cbd5e1" } },
   ];
 
-  filtrosVisible = false;
+  // Al entrar desde el menú los filtros ya están a la vista; se cierran solos al procesar.
+  filtrosVisible = true;
   cargando = false;
 
   listaSedes: { codsede: string; nombre: string }[] = [];
@@ -293,11 +299,38 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
   private cargarCars(): void {
     this.carService
       .listarCar()
-      .pipe(catchError(() => of([] as RegistroCar[])), takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        // Los backends de Administración anteriores (Iquitos, Yurimaguas) no tienen `car/listar`:
+        // ahí se piden los CAR de cada sede, que también vienen con `select * from car`.
+        catchError(() => this.carsPorSede()),
+        takeUntilDestroyed(this.destroyRef),
+      )
       .subscribe((registros) => {
         this.registrosCar = registros || [];
         this.armarListaCars();
       });
+  }
+
+  private carsPorSede(): Observable<RegistroCar[]> {
+    return this.sedeOperacionalService.obtener_x_estareg().pipe(
+      switchMap((sedes: any[]) => {
+        const codigos = (sedes || []).map((sede) => String(sede.codsede).trim()).filter(Boolean);
+        if (codigos.length === 0) return of([] as RegistroCar[]);
+        return forkJoin(
+          codigos.map((codsede) =>
+            this.http
+              .get<{ data?: RegistroCar[] } | RegistroCar[]>(`${this.carService.urlAdministracion}drop-x-sede/${codsede}`)
+              .pipe(
+                // Responde { data: [...] } (response_generic); algunas versiones no traen codsede en cada fila.
+                map((respuesta) => (Array.isArray(respuesta) ? respuesta : respuesta?.data ?? [])),
+                map((registros) => registros.map((registro) => ({ ...registro, codsede: registro.codsede ?? codsede }))),
+                catchError(() => of([] as RegistroCar[])),
+              ),
+          ),
+        ).pipe(map((listas) => listas.flat()));
+      }),
+      catchError(() => of([] as RegistroCar[])),
+    );
   }
 
   private carsDeLaSede(): RegistroCar[] {
@@ -568,7 +601,8 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
 
     const zoomActual = () => this.map?.getView().getZoom() ?? 14;
 
-    this.alcanceLayer = new VectorLayer({
+    this.alcanceLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       style: (feature) => {
         const clave = feature.get("_claveCar");
@@ -582,7 +616,8 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
       },
     });
 
-    this.lineasLayer = new VectorLayer({
+    this.lineasLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       style: () => {
         const color = (this.carFiltrado && this.cobertura?.cars.get(this.carFiltrado)?.color) || "#9575cd";
@@ -590,7 +625,8 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
       },
     });
 
-    this.clientesLayer = new VectorLayer({
+    this.clientesLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       style: (feature) => {
         const clave = feature.get("_claveCar");
@@ -606,7 +642,8 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
       },
     });
 
-    this.carsLayer = new VectorLayer({
+    this.carsLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       zIndex: 10,
       style: (feature) => {
@@ -680,12 +717,14 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
       },
     });
 
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = this.map.forEachFeatureAtPixel(evento.pixel, (encontrado) => encontrado, {
-        hitTolerance: 5,
-        layerFilter: (capa) => (capa === this.carsLayer || capa === this.clientesLayer) && !capa.get(MARCA_CAPA_RESALTADO),
-      }) as Feature | undefined;
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
+        evento.pixel,
+        (capa) => (capa === this.carsLayer || capa === this.clientesLayer) && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature?.get("_tipo") === "car") {
         this.filtrarPorCar(feature.get("_claveCar"));

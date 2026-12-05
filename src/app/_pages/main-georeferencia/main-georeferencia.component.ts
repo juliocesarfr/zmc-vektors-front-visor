@@ -25,7 +25,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import OlMap from 'ol/Map';
 import View from 'ol/View';
 import TileLayer from 'ol/layer/Tile';
-import VectorLayer from 'ol/layer/Vector';
+import VectorImageLayer from 'ol/layer/VectorImage';
 import LayerGroup from 'ol/layer/Group';
 import BaseLayer from 'ol/layer/Base';
 import OSM from 'ol/source/OSM';
@@ -41,7 +41,7 @@ import { createEmpty, extend, getCenter, isEmpty, type Extent } from 'ol/extent'
 import { transform, getPointResolution } from 'ol/proj';
 import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 
-import { CapaConsultable, ConsultaCapasGisService, GisConfigService, ClientesRadioService, ElementoGis } from '../../core/gis';
+import { CapaConsultable, ConsultaCapasGisService, GisConfigService, ClientesRadioService, ElementoGis, PROPIEDAD_ROLES_POR_CAPA } from '../../core/gis';
 import { OsmComerciosService, ResumenDeteccionOsm, ComercioOsm, EstadoCruceComercial, normalizarCoordenadaWgs84 } from '../../core/gis/osm-comercios.service';
 import { DialogoComerciosOsmComponent } from '../../shared/components/dialogo-comercios-osm/dialogo-comercios-osm.component';
 import { WGS84 } from '../../core/gis/gis-proyeccion';
@@ -77,6 +77,9 @@ import { AutoCompleteModule } from 'primeng/autocomplete';
 import { BusquedaAvanzadaClientesService } from '../../../../../host/src/app/_servicios/vektors/busqueda-avanzada-clientes.service';
 import { BusquedaAvanzadaClientesRequest } from '../../../../../host/src/app/_models/vektors/busqueda-avanzada-clientes.models';
 
+import { FotosFichaClienteComponent } from "../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
+import { elementoEnPixel } from "../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel, mostrarListaEnMapa } from "../../shared/mapa/elegir-elemento-en-pixel";
 type TipoPopup = "lectura" | "agua" | "alcantarillado";
 
 /** Columnas de la tabla y del Excel de los clientes que caen en el área dibujada. */
@@ -104,7 +107,7 @@ const SIN_TOPE_DE_REGISTROS = 99999;
   templateUrl: './main-georeferencia.component.html',
   styleUrl: './main-georeferencia.component.scss',
   standalone: true,
-  imports: [
+  imports: [FotosFichaClienteComponent, 
     CapasSidebarComponent,
     PanelesMapaGisComponent,
     DialogoComerciosOsmComponent,
@@ -167,12 +170,12 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   ];
 
   map?: OlMap;
-  lecturasLayer!: VectorLayer<VectorSource>;
-  circuloDeteccionLayer!: VectorLayer<VectorSource>;
-  cajaAguaLayer!: VectorLayer<VectorSource>;
-  fichaAlcLayer!: VectorLayer<VectorSource>;
-  acomAguaLayer!: VectorLayer<VectorSource>;
-  acomDesagueLayer!: VectorLayer<VectorSource>;
+  lecturasLayer!: VectorImageLayer<VectorSource>;
+  circuloDeteccionLayer!: VectorImageLayer<VectorSource>;
+  cajaAguaLayer!: VectorImageLayer<VectorSource>;
+  fichaAlcLayer!: VectorImageLayer<VectorSource>;
+  acomAguaLayer!: VectorImageLayer<VectorSource>;
+  acomDesagueLayer!: VectorImageLayer<VectorSource>;
   lotesLayer!: TileLayer<TileWMS>;
   sectoresComercialesLayer!: TileLayer<TileWMS>;
   callesLayer!: TileLayer<TileWMS>;
@@ -180,16 +183,23 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   rutaLecturaLayer!: TileLayer<TileWMS>;
   fichaAguaWmsLayer?: TileLayer<TileWMS>;
   fichaAlcantarilladoWmsLayer?: TileLayer<TileWMS>;
+  /** Fichas de predio de GeoServer: donde está configurado, es lo que muestra el interruptor «Usuarios». */
+  usuariosWmsLayer?: TileLayer<TileWMS>;
   osmLayer!: TileLayer<OSM>;
   satelitalLayer!: TileLayer<XYZ>;
 
   private registroCapas: Record<string, BaseLayer> = {};
   // Capa de GeoServer que se enciende junto con el interruptor: la vectorial solo trae los puntos de la búsqueda.
   private capasWmsDelInterruptor: Record<string, BaseLayer | undefined> = {};
-  private capasVector: VectorLayer<VectorSource>[] = [];
+  private capasVector: VectorImageLayer<VectorSource>[] = [];
+  /** Capas encendidas al abrir la pantalla; a ellas se vuelve al limpiar una búsqueda. */
+  private capasAlAbrir: string[] = [];
   private detenerObservadorMapa?: () => void;
 
   loteSeleccionadoGis: ElementoGis | null = null;
+  private coordenadaUltimoClic: Coordinate | null = null;
+  // Cliente elegido en la lista de un lote: se muestra sin mover el mapa ni cambiar el lote marcado.
+  private eleccionEnLote: { lote: ElementoGis | null; ficha: ElementoGis } | null = null;
   pestanaActivaPopup: 'cliente' | 'lote' = 'cliente';
   tipoPopup: TipoPopup = "lectura";
   featureSeleccionado: Feature | null = null;
@@ -256,6 +266,10 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
 
   ngOnInit(): void {
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
+    if (this.gis.usuariosDesdeFichasGeoserver) {
+      this.capasAlAbrir = CAPAS_DE_BUSQUEDA;
+      this.commercialLayers.forEach((capa) => (capa.active = this.capasAlAbrir.includes(capa.id)));
+    }
     this.cargarSucursales();
     this.cargarTiposDocumento();
 
@@ -270,7 +284,10 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   private cargarSucursales(): void {
     this.sucursalesService.obtener_x_estareg().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (sucursales) => {
-        this.listaSucursales = sucursales || [];
+        // En otra ciudad (Requena) la lista de sucursales del usuario es la de la ciudad principal:
+        // se trabaja con la sucursal de esa ciudad en su propia base comercial.
+        const otraCiudad = this.gis.otraCiudadActiva;
+        this.listaSucursales = otraCiudad ? [otraCiudad.sucursal] : sucursales || [];
         this.selectedSucursal = this.listaSucursales[0] ?? null;
         this.sucursalesListas = true;
         this.cargarDatosIniciales();
@@ -311,7 +328,21 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       avisar: (detalle) => this.avisar('info', 'Aviso', detalle),
       alConsultarElemento: (elementos) => {
         const elementoLote = elementos.find((e) => e.rol === "lotes");
-        if (elementoLote) {
+        const fichas = this.codigosClienteDeFichas(elementos);
+        if (fichas.length > 1 && this.coordenadaUltimoClic) {
+          // Varios clientes en el mismo lote: se elige cuál abrir.
+          void this.elegirClienteDelLote(fichas, this.coordenadaUltimoClic, elementoLote ?? null);
+          return;
+        }
+        const codigoDeFicha = fichas[0]?.codigo ?? null;
+        if (!codigoDeFicha) this.avisarFichasSinCliente(elementos);
+        if (codigoDeFicha) {
+          // Se conservan las capas que el usuario tenía encendidas: solo hizo clic en una ficha.
+          const capasEncendidas = this.commercialLayers.filter((capa) => capa.active).map((capa) => capa.id);
+          this.buscarClientePorCodigo(codigoDeFicha, [...CAPAS_DE_BUSQUEDA, ...capasEncendidas], this.avisoFichaSinCliente(codigoDeFicha));
+          this.loteSeleccionadoGis = elementoLote ?? null;
+          this.pestanaActivaPopup = "cliente";
+        } else if (elementoLote) {
           this.loteSeleccionadoGis = elementoLote;
           this.pestanaActivaPopup = "lote";
           const codcliente = this.extraerCodigoClienteDeLote(elementoLote);
@@ -370,6 +401,10 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     this.satelitalLayer = crearCapaSatelital(this.baseActive === "satelital");
 
     this.lotesLayer = crearCapaWms(this.gis.urlWms(), this.gis.capa("lotes"), true);
+    this.lotesLayer.set(PROPIEDAD_ROLES_POR_CAPA, {
+      [this.sinWorkspace(this.gis.capa("lotes"))]: "lotes",
+      ...(this.gis.tieneCapa("centroideFicha") ? { [this.sinWorkspace(this.gis.capa("centroideFicha"))]: "centroideFicha" } : {}),
+    });
     this.sectoresComercialesLayer = crearCapaWms(this.gis.urlWms(), this.gis.capa("sectoresComerciales"), false);
     this.callesLayer = crearCapaWms(this.gis.urlWms(), this.gis.capa("calles"), false);
     this.manzanasLayer = crearCapaWms(this.gis.urlWms(), this.gis.capa("manzanas"), false);
@@ -379,6 +414,9 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       : undefined;
     this.fichaAlcantarilladoWmsLayer = this.gis.tieneCapa("fichaAlcantarillado")
       ? crearCapaWms(this.gis.urlWms(), this.gis.capa("fichaAlcantarillado"), false)
+      : undefined;
+    this.usuariosWmsLayer = this.gis.usuariosDesdeFichasGeoserver
+      ? crearCapaWms(this.gis.urlWms(), this.gis.capa("centroideFicha"), true, 1, this.gis.sldCapa("centroideFicha"))
       : undefined;
 
     this.lecturasLayer = this.crearCapaPuntos(
@@ -395,7 +433,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     );
     this.acomAguaLayer = this.crearCapaAcometida(COLOR_FICHA_AGUA);
     this.acomDesagueLayer = this.crearCapaAcometida(COLOR_FICHA_ALCANTARILLADO);
-    this.circuloDeteccionLayer = new VectorLayer({
+    this.circuloDeteccionLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       zIndex: 50,
     });
@@ -423,9 +462,11 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       rutaLectura: this.rutaLecturaLayer,
     };
     this.capasWmsDelInterruptor = {
+      usuarios: this.usuariosWmsLayer,
       caja_agua: this.fichaAguaWmsLayer,
       ficha_alc: this.fichaAlcantarilladoWmsLayer,
     };
+    this.juntarLotesYFichas();
 
     this.map = new OlMap({
       target: this.mapaEl.nativeElement,
@@ -436,7 +477,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
         this.callesLayer,
         this.lotesLayer,
         this.rutaLecturaLayer,
-        ...[this.fichaAlcantarilladoWmsLayer, this.fichaAguaWmsLayer].filter((capa) => !!capa),
+        ...[this.fichaAlcantarilladoWmsLayer, this.fichaAguaWmsLayer, this.usuariosWmsLayer].filter((capa) => !!capa),
         this.acomAguaLayer,
         this.acomDesagueLayer,
         this.fichaAlcLayer,
@@ -459,8 +500,9 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       visible: boolean;
     },
     colorDe: (punto: FeatureLike) => string | null,
-  ): VectorLayer<VectorSource> {
-    return new VectorLayer({
+  ): VectorImageLayer<VectorSource> {
+    return new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       visible: opciones.visible,
       style: (punto) => {
@@ -484,8 +526,9 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     });
   }
 
-  private crearCapaAcometida(color: string): VectorLayer<VectorSource> {
-    return new VectorLayer({
+  private crearCapaAcometida(color: string): VectorImageLayer<VectorSource> {
+    return new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       visible: false,
       style: (linea, resolucion) =>
@@ -747,36 +790,28 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   }
 
   private initClick(): void {
-    this.map?.on("singleclick", (evt) => {
+    this.map?.on("singleclick", async (evt) => {
       if (this.modoDeteccionOsm) {
         this.ejecutarDeteccionDirectaEnPunto(evt.coordinate, this.radioDeteccionSeleccionado);
         return;
       }
       if (estaUsandoHerramientas(this.map!)) return;
 
-      let clickedLayer: BaseLayer | null = null;
-      const feature = this.map!.forEachFeatureAtPixel(
+      this.coordenadaUltimoClic = evt.coordinate;
+      const encontrado = await elegirElementoEnPixel(
+        this.map!,
         evt.pixel,
-        (f, layer) => {
-          if (
-            layer === this.circuloDeteccionLayer ||
-            layer?.get("noHitDetection") ||
-            (f as any)?.get("esCirculoDeteccion")
-          ) {
-            return null;
-          }
-          clickedLayer = layer;
-          return f;
-        },
-        {
-          hitTolerance: 6,
-          layerFilter: (layer: any) =>
-            layer !== this.circuloDeteccionLayer &&
-            !layer.get("noHitDetection") &&
-            !layer.get("isDrawLayer") &&
-            (!layer.get(MARCA_CAPA_RESALTADO) || layer.get("esCapaPredioBuscado")),
-        },
-      ) as Feature | undefined;
+        (capa) =>
+          capa !== this.circuloDeteccionLayer &&
+          !capa.get("noHitDetection") &&
+          !capa.get("isDrawLayer") &&
+          (!capa.get(MARCA_CAPA_RESALTADO) || capa.get("esCapaPredioBuscado")),
+        6,
+      );
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (encontrado === null) return;
+      const feature = encontrado?.elemento;
+      const clickedLayer = encontrado?.capa ?? null;
 
       if (feature) {
         if (feature.get("esPredioBuscado")) {
@@ -826,7 +861,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   toggleLayer(layer: { id: string; active: boolean }): void {
     layer.active = !layer.active;
     this.mostrarCapa(layer.id, layer.active);
-    if (layer.id === "usuarios" && layer.active) {
+    if (layer.id === "usuarios" && layer.active && !this.usuariosWmsLayer) {
       const total = this.lecturasLayer?.getSource()?.getFeatures().length ?? 0;
       if (total === 0) {
         this.avisar(
@@ -841,6 +876,28 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   private mostrarCapa(id: string, visible: boolean): void {
     this.registroCapas[id]?.setVisible(visible);
     this.capasWmsDelInterruptor[id]?.setVisible(visible);
+    if (id === "lotes" || id === "usuarios") this.juntarLotesYFichas();
+  }
+
+  /**
+   * Con lotes y fichas encendidos, una sola tesela trae las dos capas: cada petición a un servidor lejano
+   * (Iquitos) tarda ~0,5 s en ir y volver, y pedirlas por separado duplicaba la espera del mapa.
+   * Con estilo propio para las fichas (EMAPA) van por separado: ese estilo solo nombra a su capa.
+   */
+  private sinWorkspace(nombreCapa: string): string {
+    return nombreCapa.split(":").pop()!;
+  }
+
+  private juntarLotesYFichas(): void {
+    if (!this.usuariosWmsLayer || !this.lotesLayer || this.gis.sldCapa("centroideFicha")) return;
+    const lotes = this.gis.capa("lotes");
+    const fichas = this.gis.capa("centroideFicha");
+    const juntas = this.lotesLayer.getVisible() && this.isCapaUsuariosActiva();
+    const capasPedidas = juntas ? `${lotes},${fichas}` : lotes;
+    if (this.lotesLayer.getSource()!.getParams()["LAYERS"] !== capasPedidas) {
+      this.lotesLayer.getSource()!.updateParams({ LAYERS: capasPedidas });
+    }
+    this.usuariosWmsLayer.setVisible(!juntas && this.isCapaUsuariosActiva());
   }
 
   isCapaUsuariosActiva(): boolean {
@@ -903,6 +960,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       { rol: "sectoresComerciales", capa: this.sectoresComercialesLayer },
       ...(this.fichaAguaWmsLayer ? [{ rol: "fichaAgua", capa: this.fichaAguaWmsLayer }] : []),
       ...(this.fichaAlcantarilladoWmsLayer ? [{ rol: "fichaAlcantarillado", capa: this.fichaAlcantarilladoWmsLayer }] : []),
+      ...(this.usuariosWmsLayer ? [{ rol: "centroideFicha", capa: this.usuariosWmsLayer }] : []),
     ];
   }
 
@@ -921,9 +979,10 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   /** Antes de cada búsqueda: sin ficha abierta, sin lote marcado y con las capas necesarias activas (sin apagar las que ya eligió el usuario). */
   private prepararNuevaBusqueda(capasVisibles: string[] = CAPAS_DE_BUSQUEDA): void {
     this.buscadorEstabaAbierto = false;
-    this.cerrarPopup();
+    // Al pasar de un cliente a otro del mismo lote el recuadro no se cierra: solo cambia su contenido (sin saltos).
+    if (!this.eleccionEnLote) this.cerrarPopup();
     this.controladorGis?.cerrarPopupGis();
-    this.controladorGis?.quitarPredio();
+    if (!this.eleccionEnLote) this.controladorGis?.quitarPredio();
     this.controladorGis?.quitarCalle();
     capasVisibles.forEach((id) => this.activarCapaPorId(id));
   }
@@ -931,12 +990,26 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   private ubicarCliente(registro: RegistroLectura): void {
     const codigo = this.codigoDe(registro);
     this.searchSuministro = codigo;
+    const eleccionEnLote = this.eleccionEnLote;
+    this.eleccionEnLote = null;
     const punto = this.buscarPuntoPorCodigo(this.lecturasLayer, codigo);
     if (punto) {
+      // El círculo del cliente queda pintado como elegido.
       this.seleccionarFeature(punto, "lectura");
-      this.acercarAPunto(punto);
+      if (!eleccionEnLote) this.acercarAPunto(punto);
     } else {
       this.mostrarPopupSinPunto(registro);
+    }
+    if (eleccionEnLote) {
+      // Elegido en la lista del lote: el mapa no se mueve y el lote marcado es el que el usuario clicó.
+      const sinMedidorDelLote = this.esClienteSinMedidor(registro);
+      if (eleccionEnLote.lote?.geometria) {
+        this.controladorGis?.marcarLoteSinMover(eleccionEnLote.lote.geometria, codigo, sinMedidorDelLote);
+      }
+      if (!punto) this.controladorGis?.resaltarElementoGis(eleccionEnLote.ficha);
+      this.loteSeleccionadoGis = eleccionEnLote.lote;
+      this.pestanaActivaPopup = "cliente";
+      return;
     }
     const geometriaPunto = punto?.getGeometry();
     const coordenada = geometriaPunto instanceof Point
@@ -1081,7 +1154,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   }
 
   private buscarPuntoPorCodigo(
-    capa: VectorLayer<VectorSource> | undefined,
+    capa: VectorImageLayer<VectorSource> | undefined,
     codigo: string,
   ): Feature | undefined {
     const buscado = codigo.trim().toLowerCase();
@@ -1318,6 +1391,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     capasVisibles: string[] = CAPAS_DE_BUSQUEDA,
     filtrarResultados?: (clientes: RegistroLectura[]) => RegistroLectura[],
     alCargar?: (todosLosClientes: RegistroLectura[]) => void,
+    tituloSinResultados = "Sin resultados",
   ): void {
     this.prepararNuevaBusqueda(capasVisibles);
     this.resultadosTab = [];
@@ -1330,7 +1404,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
         this.resultadosTab = filtrados;
         alCargar?.(clientes);
         if (filtrados.length === 0) {
-          this.avisar("warn", "Sin resultados", mensajeSinResultados);
+          this.eleccionEnLote = null;
+          this.avisar("warn", tituloSinResultados, mensajeSinResultados);
         } else if (filtrados.length === 1) {
           this.elegirResultado(filtrados[0]);
         }
@@ -1451,8 +1526,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     this.controladorGis?.cerrarPopupGis();
     this.controladorGis?.quitarPredio();
     this.controladorGis?.quitarCalle();
-    // Vuelve a como abre la pantalla: capas apagadas y sin pedir los usuarios de la sucursal.
-    this.desactivarCapasSecundarias([]);
+    // Vuelve a como abre la pantalla, sin pedir los usuarios de la sucursal.
+    this.desactivarCapasSecundarias(this.capasAlAbrir);
     this.isBusquedaActiva = false;
     this.mostrarRegistros([], false);
     this.limpiarURL();
@@ -1774,7 +1849,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   }
 
   private avisar(severity: "success" | "info" | "warn" | "error", summary: string, detail: string): void {
-    this.messageService.add({ severity, summary, detail });
+    // Un aviso largo (por qué una ficha no tiene cliente) necesita tiempo para leerse.
+    this.messageService.add({ severity, summary, detail, life: Math.max(4000, detail.length * 60) });
   }
 
   private limpiarURL(): void {
@@ -1809,16 +1885,128 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     return null;
   }
 
-  buscarClientePorCodigo(codigo: string): void {
+  /** Código de cliente de la ficha de predio de GeoServer que quedó bajo el clic; sin ficha o sin código, null. */
+  /** Códigos de cliente de las fichas de predio que quedaron bajo el clic (todas las del lote), sin repetir. */
+  private codigosClienteDeFichas(elementos: ElementoGis[]): { codigo: string; elemento: ElementoGis }[] {
+    if (!this.usuariosWmsLayer) return [];
+    const { campoCliente, atributos, campoCiudad } = this.gis.consultaCapa("centroideFicha");
+    const etiqueta = campoCliente ? atributos?.[campoCliente] : undefined;
+    if (!etiqueta) return [];
+    const etiquetaCiudad = campoCiudad ? atributos?.[campoCiudad] : undefined;
+    const fichas: { codigo: string; elemento: ElementoGis }[] = [];
+    for (const elemento of elementos) {
+      if (elemento.rol !== "centroideFicha") continue;
+      if (etiquetaCiudad && !this.esDeLaCiudadDeTrabajo(elemento, etiquetaCiudad)) continue;
+      const codigo = (elemento.atributos.find((atributo) => atributo.etiqueta === etiqueta)?.valor ?? "").trim();
+      if (/^\d+$/.test(codigo) && Number(codigo) > 0 && !fichas.some((ficha) => ficha.codigo === codigo)) {
+        fichas.push({ codigo, elemento });
+      }
+    }
+    return fichas;
+  }
+
+  /**
+   * Hay fichas catastrales bajo el clic pero ninguna lleva a un cliente: se explica por qué, para que el usuario
+   * sepa que ve solo datos de catastro y no piense que el cliente no existe.
+   */
+  private avisarFichasSinCliente(elementos: ElementoGis[]): void {
+    const fichas = elementos.filter((elemento) => elemento.rol === "centroideFicha");
+    if (fichas.length === 0) return;
+    const { campoCiudad, atributos } = this.gis.consultaCapa("centroideFicha");
+    const etiquetaCiudad = campoCiudad ? atributos?.[campoCiudad] : undefined;
+    const deOtraCiudad = etiquetaCiudad
+      ? fichas.find((ficha) => !this.esDeLaCiudadDeTrabajo(ficha, etiquetaCiudad))
+      : undefined;
+    if (deOtraCiudad) {
+      const ciudad = deOtraCiudad.atributos.find((atributo) => atributo.etiqueta === etiquetaCiudad)?.valor ?? "otra ciudad";
+      const otra = this.gis.otrasCiudades.find((item) => item.ciudad === String(ciudad).trim().toUpperCase());
+      this.avisar(
+        "info",
+        `Ficha de ${ciudad}`,
+        otra
+          ? `Esta ficha es de ${ciudad}, que tiene su propia base comercial. Para ver su cliente entre por la tarjeta ${otra.sistema}.`
+          : `Esta ficha es de ${ciudad}. Para ver su cliente entre por la tarjeta Vektors.`,
+      );
+      return;
+    }
+    this.avisar(
+      "info",
+      "Ficha sin suministro",
+      "Esta ficha catastral no tiene número de suministro (predio factible, sin conexión o por asignar). Se muestran solo sus datos de catastro.",
+    );
+  }
+
+  private elegirClienteDelLote(
+    fichas: { codigo: string; elemento: ElementoGis }[],
+    coordenada: Coordinate,
+    elementoLote: ElementoGis | null,
+  ): void {
+    const detalleDe = (elemento: ElementoGis) =>
+      elemento.atributos
+        .filter((atributo) => /v[ií]a|municipal|estado|condici/i.test(atributo.etiqueta))
+        .map((atributo) => atributo.valor)
+        .slice(0, 3)
+        .join(" · ");
+    this.loteSeleccionadoGis = elementoLote;
+    const distancia = (ficha: { elemento: ElementoGis }) => {
+      const punto = ficha.elemento.geometria?.getClosestPoint(coordenada);
+      return punto ? (punto[0] - coordenada[0]) ** 2 + (punto[1] - coordenada[1]) ** 2 : Infinity;
+    };
+    const ordenadas = [...fichas].sort((una, otra) => distancia(una) - distancia(otra));
+    mostrarListaEnMapa(
+      this.map!,
+      coordenada,
+      `${ordenadas.length} clientes en este lote`,
+      ordenadas.map((ficha) => ({ principal: `Suministro ${ficha.codigo}`, detalle: detalleDe(ficha.elemento), valor: ficha })),
+      (ficha) => {
+        this.eleccionEnLote = { lote: elementoLote, ficha: ficha.elemento };
+        const capasEncendidas = this.commercialLayers.filter((capa) => capa.active).map((capa) => capa.id);
+        this.buscarClientePorCodigo(ficha.codigo, [...CAPAS_DE_BUSQUEDA, ...capasEncendidas], this.avisoFichaSinCliente(ficha.codigo));
+      },
+      undefined,
+      0,
+    );
+  }
+
+  /**
+   * La ficha es de la ciudad en que se trabaja (la base comercial del sistema elegido): en la otra ciudad,
+   * o en la principal si se entró por la otra, su código de cliente sería de otro cliente.
+   */
+  private esDeLaCiudadDeTrabajo(elemento: ElementoGis, etiquetaCiudad: string): boolean {
+    const ciudad = String(elemento.atributos.find((atributo) => atributo.etiqueta === etiquetaCiudad)?.valor ?? '')
+      .trim().toUpperCase();
+    const otraCiudad = this.gis.otraCiudadActiva;
+    if (otraCiudad) return ciudad === otraCiudad.ciudad;
+    return !this.gis.otrasCiudades.some((otra) => otra.ciudad === ciudad);
+  }
+
+  buscarClientePorCodigo(
+    codigo: string,
+    capasVisibles: string[] = CAPAS_DE_BUSQUEDA,
+    sinResultados?: { titulo: string; mensaje: string },
+  ): void {
     const cod = String(codigo || "").trim();
     if (!cod) return;
     this.searchSuministro = cod;
     this.buscarClientes(
       { codcliente: cod },
       `Buscando suministro ${cod}...`,
-      `No se encontró el suministro ${cod} en el sistema.`,
-      CAPAS_DE_BUSQUEDA,
+      sinResultados?.mensaje ?? `No se encontró el suministro ${cod} en el sistema.`,
+      capasVisibles,
+      undefined,
+      undefined,
+      sinResultados?.titulo,
     );
+  }
+
+  /** Aviso cuando el suministro de una ficha catastral no existe en el sistema comercial: el dato a corregir está en la ficha. */
+  private avisoFichaSinCliente(codigo: string): { titulo: string; mensaje: string } {
+    return {
+      titulo: "Ficha sin cliente en el comercial",
+      mensaje:
+        `La ficha catastral tiene el suministro ${codigo}, pero ese número no existe en el sistema comercial. ` +
+        "Lo que se muestra son solo los datos y fotos de la ficha de catastro. Pida a catastro que revise el suministro de la ficha.",
+    };
   }
 
 }

@@ -817,7 +817,7 @@ $sombra-panel: 0 8px 32px rgba(0, 0, 0, 0.5);
 // Mientras la leyenda está abierta el panel de capas se acorta para no taparla.
 @mixin leyenda-oscura($selector: ".cd-leyenda", $contenedor: ".cd-wrapper", $alto-leyenda: 150px) {
   #{$contenedor}:has(#{$selector}) {
-    --alto-maximo-capas: calc(100vh - var(--app-header-height, 90px) - #{$alto-barra-pantalla + 12px + 36px + 8px + 16px} - #{$alto-pie-host} - #{$alto-leyenda + 12px});
+    --alto-maximo-capas: calc(100vh - var(--app-header-height, 90px) - #{$alto-barra-pantalla + 12px + 36px + 8px + 16px} - #{$alto-pie-host} - var(--alto-leyenda-medido, #{$alto-leyenda}) - 12px);
   }
 
   #{$selector} {

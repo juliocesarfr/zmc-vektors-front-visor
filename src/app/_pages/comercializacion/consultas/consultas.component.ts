@@ -43,7 +43,7 @@ import OSM from "ol/source/OSM";
 import XYZ from "ol/source/XYZ";
 import TileWMS from "ol/source/TileWMS";
 import View from "ol/View";
-import VectorLayer from "ol/layer/Vector";
+import VectorImageLayer from "ol/layer/VectorImage";
 import VectorSource from "ol/source/Vector";
 import Feature from "ol/Feature";
 import { containsCoordinate, createEmpty, extend, Extent, getCenter, isEmpty } from "ol/extent";
@@ -88,6 +88,9 @@ import {
 } from "../../../shared/components/leyenda-grupos/leyenda-grupos.component";
 import { CapaShape, ColumnaShape } from "../../../shared/utils/shapefile";
 
+import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
+import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const COLUMNAS_TABLA_PADRON: ColumnaListado[] = [
   { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
   { campo: "propietario", titulo: "Titular", anchoExcel: 35 },
@@ -127,7 +130,7 @@ const SIN_TOPE_DE_REGISTROS = 99999;
 @Component({
   selector: "app-consultas",
   standalone: true,
-  imports: [
+  imports: [FotosFichaClienteComponent, 
     CapasSidebarComponent,
     PanelesMapaGisComponent,
     CommonModule,
@@ -172,7 +175,7 @@ export class ConsultasComponent
   private mapContainer!: ElementRef<HTMLDivElement>;
 
   map!: OlMap;
-  usuariosLayer!: VectorLayer<VectorSource>;
+  usuariosLayer!: VectorImageLayer<VectorSource>;
   lotesLayer!: TileLayer<TileWMS>;
   sectoresComercialesLayer!: TileLayer<TileWMS>;
   callesLayer!: TileLayer<TileWMS>;
@@ -181,9 +184,10 @@ export class ConsultasComponent
   satelitalLayer!: TileLayer<XYZ>;
 
   private registroCapas: Record<string, BaseLayer> = {};
-  private capasVector: VectorLayer<VectorSource>[] = [];
+  private capasVector: VectorImageLayer<VectorSource>[] = [];
 
-  filtrosVisible = false;
+  // Al entrar desde el menú los filtros ya están a la vista; se cierran solos al procesar.
+  filtrosVisible = true;
   baseActive: string | null = "osm";
   cargando = false;
   descargandoShape = false;
@@ -969,7 +973,8 @@ export class ConsultasComponent
 
     const zoomActual = () => this.map?.getView().getZoom() ?? 14;
 
-    this.usuariosLayer = new VectorLayer({
+    this.usuariosLayer = new VectorImageLayer({
+      imageRatio: 1.5,
       source: new VectorSource(),
       visible: true,
       style: (f) => {
@@ -1075,13 +1080,14 @@ export class ConsultasComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evt) => {
+    this.map.on("singleclick", async (evt) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = this.map.forEachFeatureAtPixel(evt.pixel, (f) => f, {
-        hitTolerance: 5,
-        layerFilter: (layer: any) =>
-          !layer.get("isDrawLayer") && !layer.get(MARCA_CAPA_RESALTADO),
-      }) as Feature | undefined;
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
+        evt.pixel,
+        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarFeature(feature);
@@ -1162,6 +1168,8 @@ export class ConsultasComponent
   /** Muestra lo que tendrá el shape y descarga solo si el usuario confirma. */
   descargarShape(): void {
     if (this.descargandoShape) return;
+    // Lo seleccionado (lote del clic o predio buscado) no queda resaltado al descargar.
+    this.controladorGis?.quitarSeleccion();
     const extension = this.map.getView().calculateExtent(this.map.getSize());
     const capasGis = [
       ...this.capasComercialesConsultables(),

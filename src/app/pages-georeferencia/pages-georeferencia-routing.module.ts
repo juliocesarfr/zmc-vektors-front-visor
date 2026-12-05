@@ -80,6 +80,20 @@ const routes: Routes = conConfigGis([
       ),
   },
   {
+    path: "catastro/avance_catastro",
+    loadComponent: () =>
+      import("../_pages/catastro/avance-catastro/avance-catastro.component").then(
+        (m) => m.AvanceCatastroComponent,
+      ),
+  },
+  {
+    path: "reclamos/problemas_operacionales",
+    loadComponent: () =>
+      import("../_pages/reclamos/problemas-operacionales/problemas-operacionales.component").then(
+        (m) => m.ProblemasOperacionalesComponent,
+      ),
+  },
+  {
     path: "comercializacion/consultas",
     loadComponent: () =>
       import("../_pages/comercializacion/consultas/consultas.component").then(
@@ -126,6 +140,13 @@ const routes: Routes = conConfigGis([
     loadComponent: () =>
       import("../_pages/reclamos/reclamos-primera-instancia/reclamos-primera-instancia.component").then(
         (m) => m.ReclamosPrimeraInstanciaComponent,
+      ),
+  },
+  {
+    path: "reclamos/fundados_infundados",
+    loadComponent: () =>
+      import("../_pages/reclamos/reclamos-fundados-infundados/reclamos-fundados-infundados.component").then(
+        (m) => m.ReclamosFundadosInfundadosComponent,
       ),
   },
   { path: "", redirectTo: "main", pathMatch: "full" },

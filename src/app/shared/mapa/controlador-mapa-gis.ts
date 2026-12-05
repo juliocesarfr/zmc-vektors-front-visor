@@ -25,8 +25,9 @@ import { InteraccionGis } from "./interaccion-gis";
 import { AccionDibujo, MenuDibujos } from "./menu-dibujos";
 import { PredioBuscado } from "./predio-buscado";
 import { CalleBuscada } from "./calle-buscada";
-import { RotacionMapa } from "./rotacion-mapa";
 import { extraerCoordenada, registrosDentroDeArea } from "./geo.utils";
+import { PuntosEnArea } from "./puntos-en-area";
+import { RotacionMapa } from "./rotacion-mapa";
 import { capturarAreaMapa, mostrarAvisoMapa, proporcionDelArea } from "./exportar-imagen-mapa";
 import { construirTerreno } from "./vista-3d/terreno";
 import { Ventana3d } from "./vista-3d/ventana-3d";
@@ -120,6 +121,7 @@ export class ControladorMapaGis {
 
   private readonly interaccion: InteraccionGis;
   private readonly predio: PredioBuscado;
+  private readonly puntosEnArea: PuntosEnArea;
   private readonly calle: CalleBuscada;
   private readonly rotacion: RotacionMapa;
   private busquedaCalle?: Subscription;
@@ -173,6 +175,7 @@ export class ControladorMapaGis {
         esAreaDibujada(this.menuDibujos?.dibujoEn(pixel)?.getGeometry()),
     });
     this.predio = new PredioBuscado(map);
+    this.puntosEnArea = new PuntosEnArea(map);
     this.calle = new CalleBuscada(map);
     this.rotacion = new RotacionMapa(map, !!listado);
   }
@@ -204,6 +207,52 @@ export class ControladorMapaGis {
   cerrarPopupGis(): void {
     this.elementosGis = [];
     this.interaccion.cancelar();
+    this.puntosEnArea.quitar();
+  }
+
+  // ---------- Usuarios dentro de un área consultada (sector, manzana…) ----------
+
+  /** La pantalla carga sus clientes con «Filtrar datos» (Catastro, Micromedición…): el área usa esos. */
+  get cargaClientesConFiltro(): boolean {
+    return !!this.opciones.listado;
+  }
+
+  /**
+   * Clientes cargados en la pantalla (con «Filtrar datos») que caen dentro de `area`, con su ubicación.
+   * `null` si la pantalla no tiene clientes cargados: entonces se usan los usuarios de GeoServer.
+   */
+  clientesCargadosEn(area: Geometry): { filas: FilaListado[]; coordenadas: Coordinate[] } | null {
+    const listado = this.opciones.listado;
+    if (!listado || !this.hayRegistros()) return null;
+    const filas: FilaListado[] = [];
+    const coordenadas: Coordinate[] = [];
+    for (const registro of listado.registros()) {
+      const coordenada = extraerCoordenada(registro, listado.origen);
+      if (!coordenada || !area.intersectsCoordinate(coordenada)) continue;
+      filas.push(listado.aFila ? listado.aFila(registro) : registro);
+      coordenadas.push(coordenada);
+    }
+    return { filas, coordenadas };
+  }
+
+  /** Excel de los clientes cargados dentro del área, con las mismas columnas que el listado de la pantalla. */
+  descargarClientesCargados(filas: FilaListado[], titulo: string, detalle: string): Promise<void> {
+    const listado = this.opciones.listado!;
+    return descargarListadoExcel(listado.excelService, {
+      titulo: `${listado.tituloReporte} - ${titulo}`,
+      subcabecera: [...listado.subcabecera(), detalle],
+      nombreArchivo: listado.nombreArchivo,
+      columnas: listado.columnas,
+      filas,
+    });
+  }
+
+  mostrarPuntosEnArea(coordenadas: Coordinate[]): void {
+    this.puntosEnArea.mostrar(coordenadas);
+  }
+
+  quitarPuntosEnArea(): void {
+    this.puntosEnArea.quitar();
   }
 
   resaltarElementoGis(elemento: ElementoGis): void {
@@ -233,6 +282,12 @@ export class ControladorMapaGis {
         this.predio.mostrar(geometria, codcliente, sinMedidor);
         this.predio.encuadrar();
       });
+  }
+
+  /** Marca un lote ya conocido (el que el usuario clicó) para un cliente, sin buscarlo ni mover el mapa. */
+  marcarLoteSinMover(geometria: Geometry, codcliente: string, sinMedidor = false): void {
+    this.quitarPredio();
+    this.predio.mostrar(geometria, codcliente, sinMedidor);
   }
 
   actualizarPredioSinMedidor(sinMedidor: boolean): void {
@@ -283,6 +338,12 @@ export class ControladorMapaGis {
   quitarPredio(): void {
     this.busquedaPredio?.unsubscribe();
     this.predio.limpiar();
+  }
+
+  /** Desmarca el lote consultado con un clic y el predio buscado: al descargar las capas no queda nada resaltado. */
+  quitarSeleccion(): void {
+    this.cerrarPopupGis();
+    this.quitarPredio();
   }
 
   // ---------- Listado del área dibujada ----------
@@ -494,6 +555,7 @@ export class ControladorMapaGis {
       const proyeccion = this.map.getView().getProjection();
       const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
       const capasSeleccionadas = this.obtenerCapasSeleccionadas(imagen.capaBaseUsada);
+      const { titulo: tituloLeyenda, items: leyenda } = this.construirLeyendaArea(filasListado);
 
       await descargarReporteArea({
         titulo: this.tituloExcelListado,
@@ -505,6 +567,8 @@ export class ControladorMapaGis {
         imagen,
         areaMetrosCuadrados: getArea(contorno, { projection: proyeccion }),
         capasSeleccionadas,
+        leyenda,
+        tituloLeyenda,
         cliente,
         incluirTabla: !clienteUnico,
         logo: logoValido(listado.excelService.imagePath),
@@ -564,20 +628,65 @@ export class ControladorMapaGis {
     return undefined;
   }
 
-  private obtenerCapasSeleccionadas(capaBaseUsada?: string): string[] {
-    const nombres: string[] = [];
-    const agregar = (etiqueta: string) => {
-      const limpio = etiqueta.trim();
-      if (limpio && !nombres.includes(limpio)) nombres.push(limpio);
+  private obtenerCapasSeleccionadas(capaBaseUsada?: string): CapaActivaPdf[] {
+    const simbolosPorRol: Record<string, { color: string; forma: CapaActivaPdf["forma"] }> = {
+      lotes: { color: "#94a3b8", forma: "area" },
+      manzanas: { color: "#f59e0b", forma: "area" },
+      sectoresComerciales: { color: "#14b8a6", forma: "area" },
+      calles: { color: "#64748b", forma: "linea" },
+      rutaLectura: { color: "#8b5cf6", forma: "linea" },
+      fichaAgua: { color: "#0284c7", forma: "punto" },
+      fichaAlcantarillado: { color: "#92400e", forma: "punto" },
+      centroideFicha: { color: "#0ea5e9", forma: "punto" },
+      fuentes: { color: "#06b6d4", forma: "punto" },
+      tuberiasAgua: { color: "#3b82f6", forma: "linea" },
+      tuberiasAlcantarillado: { color: "#b7791f", forma: "linea" },
+      valvulas: { color: "#f43f5e", forma: "rombo" },
+      curvasNivel: { color: "#a3a3a3", forma: "linea" },
+      nodosAgua: { color: "#1976d2", forma: "punto" },
+      nodosAlcantarillado: { color: "#d97706", forma: "punto" },
+      sectoresOperacionales: { color: "#0d9488", forma: "area" },
+      presiones: { color: "#9333ea", forma: "punto" },
     };
 
-    if (capaBaseUsada) agregar(capaBaseUsada);
+    const capas: CapaActivaPdf[] = [];
+    const vistos = new Set<string>();
+    const agregar = (item: CapaActivaPdf) => {
+      const clave = item.nombre.trim().toLowerCase();
+      if (!clave || vistos.has(clave)) return;
+      vistos.add(clave);
+      capas.push({ ...item, nombre: item.nombre.trim() });
+    };
+
+    if (capaBaseUsada) {
+      agregar({
+        nombre: capaBaseUsada,
+        tipo: "base",
+        forma: "area",
+        color: /ortofoto/i.test(capaBaseUsada) ? "#0ea5e9" : "#334155",
+      });
+    }
 
     for (const { rol, capa } of this.opciones.capasComerciales()) {
-      if (capa.getVisible()) agregar(this.opciones.gis.etiquetaCapa(rol));
+      if (!capa.getVisible()) continue;
+      const simb = simbolosPorRol[rol];
+      agregar({
+        nombre: this.opciones.gis.etiquetaCapa(rol),
+        tipo: "comercial",
+        forma: simb?.forma ?? "area",
+        color: simb?.color ?? "#095279",
+      });
     }
+
     for (const { rol, capa } of this.opciones.capasTecnicas()) {
-      if (capa.getVisible()) agregar(this.opciones.gis.etiquetaCapa(rol));
+      if (!capa.getVisible()) continue;
+      const simb = simbolosPorRol[rol];
+      agregar({
+        nombre: this.opciones.gis.etiquetaCapa(rol),
+        tipo: "tecnica",
+        forma: simb?.forma ?? "linea",
+        color: simb?.color ?? "#0284c7",
+      });
     }
 
     const hayVectorDatos = this.map.getAllLayers().some((capa) => {
@@ -586,11 +695,75 @@ export class ControladorMapaGis {
       const src = capa.getSource();
       return Boolean(src && src.getFeatures().length > 0);
     });
-    if (hayVectorDatos && !nombres.some((n) => /usuario|cliente/i.test(n))) {
-      agregar("Usuarios / Clientes");
+    if (hayVectorDatos && !capas.some((c) => /usuario|cliente/i.test(c.nombre))) {
+      agregar({
+        nombre: "Usuarios / Clientes",
+        tipo: "vector",
+        forma: "punto",
+        color: "#1f77d0",
+      });
     }
 
-    return nombres;
+    return capas;
+  }
+
+  private construirLeyendaArea(
+    filas: FilaListado[] | null,
+  ): { titulo: string; items: ItemLeyendaPdf[] } {
+    if (!filas || filas.length === 0) return { titulo: "Leyenda", items: [] };
+
+    // 1. Estado del servicio (padrón de clientes, consultas, facturación, cobranza, etc.)
+    const tieneEstadoServicio = filas.some(
+      (f) => f["estadoservicio"] !== undefined || f["estservicio"] !== undefined,
+    );
+    if (tieneEstadoServicio) {
+      const conteo = new Map<string, ItemLeyendaPdf>();
+      for (const fila of filas) {
+        const estado = estadoServicioDe(fila["estadoservicio"] ?? fila["estservicio"]);
+        const clave = estado.codigo || estado.etiqueta;
+        const actual = conteo.get(clave) ?? {
+          etiqueta: estado.etiqueta,
+          color: estado.color,
+          rayado: estado.rayado,
+          cantidad: 0,
+        };
+        actual.cantidad = (actual.cantidad ?? 0) + 1;
+        conteo.set(clave, actual);
+      }
+      return {
+        titulo: "Leyenda · Estado del servicio",
+        items: Array.from(conteo.values()).sort((a, b) => (b.cantidad ?? 0) - (a.cantidad ?? 0)),
+      };
+    }
+
+    // 2. Estado de lectura (micromedición)
+    const tieneLectura = filas.some(
+      (f) => f["estadolectura"] !== undefined || f["tipoestlectura"] !== undefined,
+    );
+    if (tieneLectura) {
+      const conteo = new Map<string, ItemLeyendaPdf>();
+      for (const fila of filas) {
+        const cod = String(fila["estadolectura"] ?? "").trim();
+        const etiqueta = String(fila["tipoestlectura"] ?? (cod || "Sin estado")).trim();
+        const clave = `${cod}|${etiqueta}`;
+        const actual = conteo.get(clave) ?? {
+          etiqueta,
+          color: colorPorEstadoLectura(cod || undefined),
+          cantidad: 0,
+        };
+        actual.cantidad = (actual.cantidad ?? 0) + 1;
+        conteo.set(clave, actual);
+      }
+      return {
+        titulo: "Leyenda · Lecturas",
+        items: Array.from(conteo.values()).sort((a, b) => (b.cantidad ?? 0) - (a.cantidad ?? 0)),
+      };
+    }
+
+    return {
+      titulo: "Leyenda",
+      items: [{ etiqueta: "Clientes en el área", color: "#1f77d0", cantidad: filas.length }],
+    };
   }
 
   /**

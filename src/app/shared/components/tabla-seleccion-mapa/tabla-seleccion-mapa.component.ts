@@ -44,6 +44,8 @@ export class TablaSeleccionMapaComponent implements OnChanges {
   /** Hay un popup abierto a la derecha: la tabla se corre para no tapar ni quedar tapada. */
   @Input() hayPanelDerecho = false;
   @Input() estaGenerandoPdf = false;
+  /** El PDF lleva el plano de un área dibujada: un listado que no sale de un área no lo tiene. */
+  @Input() puedeDescargarPdf = true;
   /** Solo las EPS que publican curvas de nivel tienen vista 3D. */
   @Input() puedeVer3d = false;
   @Input() estaPreparando3d = false;
@@ -76,6 +78,10 @@ export class TablaSeleccionMapaComponent implements OnChanges {
   get camposFiltro(): string[] {
     return this.columnas.map((columna) => columna.campo);
   }
+
+  // Con miles de filas la tabla dibujaba todas las celdas juntas y congelaba el navegador: se pagina de 100 en 100.
+  // El Excel y el PDF siguen tomando todas las filas (o las del filtro), no solo la página que se ve.
+  readonly filasPorPagina = 100;
 
   get filasVisibles(): FilaListado[] {
     return this.filasFiltradas ?? this.filas;

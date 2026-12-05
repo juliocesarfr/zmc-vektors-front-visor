@@ -98,7 +98,6 @@
             [(ngModel)]="fechaInicial"
             dateFormat="dd/mm/yy"
             [showIcon]="true"
-            [readonlyInput]="true"
             [maxDate]="fechaFinal"
             appendTo="body"
             [style]="{ width: '170px' }"
@@ -114,7 +113,6 @@
             [(ngModel)]="fechaFinal"
             dateFormat="dd/mm/yy"
             [showIcon]="true"
-            [readonlyInput]="true"
             [minDate]="fechaInicial"
             appendTo="body"
             [style]="{ width: '170px' }"
@@ -197,7 +195,7 @@
           title="Descargar en Excel los clientes sin coordenadas"
         >
           <span class="numero">{{ cobertura.totales.sinCoordenadas | number: '1.0-0' }}</span>
-          <span class="titulo">Sin Coord.</span>
+          <span class="titulo" title="Clientes del sistema comercial que no tienen ficha catastral en el GIS: no se pueden ubicar en el mapa. Clic para descargar el Excel con el motivo.">Sin ficha GIS</span>
         </div>
       </div>
     }
@@ -515,6 +513,7 @@
               }
             </div>
           </div>
+          <app-fotos-ficha-cliente [codcliente]="clienteSeleccionado?.codcliente"></app-fotos-ficha-cliente>
           <div
             class="up-section"
             style="padding-top: 5px; padding-bottom: 5px; border: none; background: transparent"

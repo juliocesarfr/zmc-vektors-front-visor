@@ -13,7 +13,7 @@
     <div class="cd-title">
       <i class="pi pi-globe cd-title-icono"></i>
       <h3>
-        GEORREFERENCIA <span>| {{ gis.config.descripcion }}</span>
+        GEORREFERENCIA <span>| {{ gis.descripcion }}</span>
       </h3>
     </div>
 
@@ -603,6 +603,7 @@
           </div>
         </div>
       </section>
+      <app-fotos-ficha-cliente [codcliente]="lecturaSeleccionada.codcliente || datosClientePopup?.codcliente"></app-fotos-ficha-cliente>
       <button type="button" class="btn-ver-mas" (click)="
             verMasInformacion(lecturaSeleccionada.codcliente || datosClientePopup?.codcliente)
           ">

@@ -2,7 +2,18 @@ import type { ExcelService } from "@host/_servicios/reportes/excel.service";
 
 import { ConfigOrigenCoordenada } from "../constantes/coordenadas";
 import { extraerCoordenada } from "../mapa/geo.utils";
+
 import { ColumnaListado, FilaListado, descargarExcelRegistros } from "./listado-excel";
+
+const COLUMNA_MOTIVO: ColumnaListado = {
+  campo: "motivoSinUbicacion",
+  titulo: "Motivo",
+  anchoExcel: 48,
+};
+
+// La coordenada de un cliente sale de su ficha catastral en el GIS (por su suministro): sin ella no hay punto.
+const MOTIVO_SIN_UBICACION =
+  "Sin ficha catastral en el GIS con este suministro: revisar el número en la ficha de catastro o levantarla";
 
 export interface ReporteSinCoordenadas {
   titulo: string;
@@ -33,8 +44,11 @@ export function descargarExcelSinCoordenadas(
     titulo: reporte.titulo,
     subcabecera: reporte.subcabecera,
     nombreArchivo: reporte.nombreArchivo,
-    columnas: reporte.columnas,
+    columnas: [COLUMNA_MOTIVO, ...reporte.columnas],
     registros: sinCoordenadas,
-    aFila: reporte.aFila,
+    aFila: (registro) => ({
+      ...(reporte.aFila?.(registro) ?? { ...registro }),
+      motivoSinUbicacion: MOTIVO_SIN_UBICACION,
+    }),
   });
 }

@@ -68,6 +68,12 @@ export interface CapasTecnicasGis {
   presiones?: string;
 }
 
+/** Símbolo junto al nombre de la capa en el panel; debe parecerse a cómo la dibuja GeoServer. */
+export interface SimboloCapaGis {
+  forma: "punto" | "rombo" | "linea" | "area";
+  color: string;
+}
+
 /**
  * Estilo propio para una capa cuyo estilo de GeoServer no sirve (polígono gris opaco, cuadros rojos).
  * Se manda en cada petición como SLD_BODY: no hace falta tocar GeoServer.
@@ -114,13 +120,55 @@ export interface GisEpsConfig {
   vista?: GisVistaConfig;
   proyecciones: GisProyeccionesConfig;
   etiquetas?: Record<string, string>;
+  /** Rol -> símbolo en el panel de capas, cuando el rol no tiene uno o la EPS lo dibuja de otro color. */
+  simbolosCapas?: Record<string, SimboloCapaGis>;
   /** Rol -> estilo propio; sin entrada se usa el estilo publicado en GeoServer. */
   estilosCapas?: Record<string, EstiloCapaGis>;
   ortofotos?: OrtofotoGis[];
+  /**
+   * Otras ciudades que atiende este servidor con las mismas capas pero con su propia base comercial (Requena en
+   * Iquitos). Se entra a cada una por su propio sistema (tarjeta); con él, el mapa abre y busca en esa ciudad.
+   */
+  otrasCiudades?: CiudadGis[];
   /** Rol -> qué se muestra al hacer clic sobre un elemento de esa capa. */
   consultaCapas?: Record<string, ConsultaCapaGis>;
   /** Rol -> columnas por las que se puede filtrar la capa desde el panel de capas, en el orden en que se muestran. */
   filtrosCapas?: Record<string, FiltroCapaGis[]>;
+  /**
+   * Zona que atiende este servidor cuando sus capas traen también otra localidad: las búsquedas en GeoServer
+   * (por ejemplo, el lote de un cliente) solo devuelven lo que cae dentro, para que el mapa no salte a la otra ciudad.
+   */
+  zonaTrabajo?: ZonaTrabajoGis;
+  /**
+   * El mapa principal abre con la capa de fichas de predio de GeoServer en el interruptor «Usuarios»;
+   * al hacer clic en una ficha se abre el cliente del sistema comercial (por `campoCliente` de `centroideFicha`).
+   */
+  usuariosDesdeFichasGeoserver?: boolean;
+}
+
+export interface CiudadGis {
+  /** Nombre de la ciudad tal como viene en la columna `campoCiudad` de las fichas (por ejemplo "REQUENA"). */
+  ciudad: string;
+  /** Nombre del sistema (tarjeta) con que se entra a esta ciudad, en mayúsculas (por ejemplo "VEKTORS REQUENA"). */
+  sistema: string;
+  /** Título que reemplaza a `descripcion` de la EPS (por ejemplo "EPS Sedaloreto - Requena"). */
+  descripcion: string;
+  vista: GisVistaConfig;
+  /** Sucursal de esta ciudad en su base comercial: con ella se buscan sus clientes. */
+  sucursal: { codsuc: string; nombre: string };
+  /** Sede operacional de esta ciudad en su base comercial: con ella se piden sus CAR. */
+  sede: { codsede: string; nombre: string };
+  /** Capas técnicas que solo tiene esta ciudad: se ven únicamente al entrar por su sistema. */
+  capasTecnicas?: CapasTecnicasGis;
+  /** Reemplaza a `zonaTrabajo` de la EPS mientras se trabaja en esta ciudad. */
+  zonaTrabajo: ZonaTrabajoGis;
+}
+
+export interface ZonaTrabajoGis {
+  /** Nombre de la columna de geometría en las capas de GeoServer. */
+  campoGeometria: string;
+  /** [oeste, sur, este, norte] en la proyección UTM de la EPS. */
+  extensionUtm: [number, number, number, number];
 }
 
 /** Columna de GeoServer por la que se filtra una capa; sus valores se leen de la propia capa. */
@@ -136,4 +184,21 @@ export interface ConsultaCapaGis {
   atributos?: Record<string, string>;
   /** Columna con el código de cliente; permite ubicar el predio de un usuario buscado. */
   campoCliente?: string;
+  /** Columna con el enlace de una foto -> rótulo; se muestran como imágenes, no como texto. */
+  fotos?: Record<string, string>;
+  /** Columna que une esta ficha con la ficha predio (las de agua y alcantarillado, por su número de ficha). */
+  campoFicha?: string;
+  /** Fecha de la ficha: si un cliente tiene varias, sus fotos salen de la más reciente. */
+  campoFecha?: string;
+  /**
+   * El número de ficha empieza con el código del cliente sin ceros a la izquierda y un guion bajo
+   * ("98840_084430080726"). Si la ficha de agua o alcantarillado se levantó en otro momento que la del
+   * predio, su número no coincide: entonces se busca por el cliente.
+   */
+  fichaEmpiezaConCliente?: boolean;
+  /**
+   * Columna con la ciudad de la ficha cuando la capa junta ciudades con distinta base comercial: la ficha solo abre el
+   * cliente si es de la ciudad en que se está trabajando (sus códigos de cliente se repiten). Debe estar en `atributos`.
+   */
+  campoCiudad?: string;
 }

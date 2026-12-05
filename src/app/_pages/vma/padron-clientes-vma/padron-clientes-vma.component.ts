@@ -22,7 +22,7 @@ import { forkJoin, of, Subject } from "rxjs";
 import { catchError, finalize, takeUntil } from "rxjs/operators";
 
 import OlMap from "ol/Map";
-import VectorLayer from "ol/layer/Vector";
+import VectorImageLayer from "ol/layer/VectorImage";
 import VectorSource from "ol/source/Vector";
 import { Feature } from "ol";
 
@@ -106,7 +106,8 @@ export class PadronClientesVmaComponent implements OnInit {
   selectedActividad: any = null;
   selectedTipoUsuario: any = null;
 
-  usuariosLayer = new VectorLayer({
+  usuariosLayer = new VectorImageLayer({
+    imageRatio: 1.5,
     source: new VectorSource(),
     style: (feature) => {
       const zoom = this.map?.getView().getZoom() ?? 15;
@@ -222,6 +223,11 @@ export class PadronClientesVmaComponent implements OnInit {
       .subscribe((res) => {
         if (!res) return;
         this.dataCiclos = res.ciclos || [];
+        // Como en las demás ventanas: el primer ciclo queda elegido y con él se cargan sus sucursales.
+        if (!this.selectedCiclo && this.dataCiclos.length > 0) {
+          this.selectedCiclo = this.dataCiclos[0];
+          this.onCicloChange();
+        }
         this.listaEstadoServicio = [
           { codigo: "ALL", descripcion: "TODOS" },
           ...(res.estados || [])
@@ -261,7 +267,11 @@ export class PadronClientesVmaComponent implements OnInit {
       .drop_sucursales_x_ciclo(this.selectedCiclo.codigo)
       .pipe(takeUntil(this.cicloCambiado), takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: (data) => (this.listaSucursales = data || []),
+        next: (data) => {
+          this.listaSucursales = data || [];
+          this.selectedSucursal = this.listaSucursales[0] ?? null;
+          if (this.selectedSucursal) this.onSucursalChange();
+        },
         error: (err) => console.error("Error al cargar sucursales:", err)
       });
   }
