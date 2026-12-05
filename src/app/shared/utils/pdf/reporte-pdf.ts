@@ -7,6 +7,8 @@ import { ESTILO_PDF, type ColorPdf } from "./estilo-pdf";
 export interface CabeceraPdf {
   titulo: string;
   subcabecera?: string[];
+  /** Código catastral legible mostrado justo debajo del título y subcabecera. */
+  codigoCatastral?: string;
   /** Logo de reportes de la empresa en base64; si no llega o está dañado, la cabecera sale sin logo. */
   logo?: string;
   usuario?: string;
@@ -63,7 +65,7 @@ export class ReportePdf {
     return this.altoHoja - ESTILO_PDF.altoPie - ESTILO_PDF.altoCabecera - espacioInferior;
   }
 
-  cabecera({ titulo, subcabecera = [], logo, usuario }: CabeceraPdf): void {
+  cabecera({ titulo, subcabecera = [], codigoCatastral, logo, usuario }: CabeceraPdf): void {
     const { margen, colores, letra, altoCabecera } = ESTILO_PDF;
     const centro = this.anchoHoja / 2;
     const derecha = this.anchoHoja - margen;
@@ -74,18 +76,31 @@ export class ReportePdf {
     this.documento.text(titulo, centro, margen + 3, { align: "center", maxWidth: ESTILO_PDF.anchoTextoCabecera });
 
     this.fuente("normal", letra.detalle, colores.textoSuave);
+    const maxSubcabecera = codigoCatastral ? 2 : 3;
     const lineasSubcabecera = this.documento
       .splitTextToSize(subcabecera.filter(Boolean).join("   ·   "), ESTILO_PDF.anchoTextoCabecera)
-      .slice(0, 3);
+      .slice(0, maxSubcabecera);
     this.documento.text(lineasSubcabecera, centro, margen + 9, { align: "center" });
 
+    let yLinea = altoCabecera - 3;
+    if (codigoCatastral) {
+      const yCodigo = margen + 9 + Math.max(1, lineasSubcabecera.length) * 3.6 + 1.5;
+      this.fuente("bold", 9, colores.principal);
+      this.documento.text(codigoCatastral, centro, yCodigo, {
+        align: "center",
+        maxWidth: ESTILO_PDF.anchoTextoCabecera + 40,
+      });
+      yLinea = Math.max(yLinea, yCodigo + 2.8);
+    }
+
+    this.fuente("normal", letra.detalle, colores.textoSuave);
     this.documento.text(`Fecha: ${fechaHoraActual()}`, derecha, margen + 1, { align: "right" });
     if (usuario) this.documento.text(`Usuario: ${usuario}`, derecha, margen + 5, { align: "right" });
 
     this.documento.setDrawColor(...colores.principal);
     this.documento.setLineWidth(0.4);
-    this.documento.line(margen, altoCabecera - 3, derecha, altoCabecera - 3);
-    this.posicionY = altoCabecera;
+    this.documento.line(margen, yLinea, derecha, yLinea);
+    this.posicionY = yLinea + 3;
   }
 
   /** Imagen con marco, centrada en el ancho útil. Devuelve dónde quedó, para dibujar encima de ella. */

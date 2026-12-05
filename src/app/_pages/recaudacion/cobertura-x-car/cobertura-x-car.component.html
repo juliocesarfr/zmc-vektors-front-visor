@@ -177,7 +177,12 @@
           <span class="numero">{{ cobertura.totales.pagos | number: '1.0-0' }}</span>
           <span class="titulo">Pagos</span>
         </div>
-        <div class="card-resumen">
+        <div
+          class="card-resumen"
+          [class.descargable]="cobertura.totales.clientes > 0"
+          (click)="descargarClientes()"
+          title="Descargar en Excel todos los clientes"
+        >
           <span class="numero">{{ cobertura.totales.clientes | number: '1.0-0' }}</span>
           <span class="titulo">Clientes</span>
         </div>

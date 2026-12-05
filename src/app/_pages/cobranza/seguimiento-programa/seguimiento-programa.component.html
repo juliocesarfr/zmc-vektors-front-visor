@@ -158,7 +158,12 @@
     <!-- Tarjetas de resumen -->
     @if (total > 0) {
       <div class="cd-resumen">
-        <div class="card-resumen">
+        <div
+          class="card-resumen"
+          [class.descargable]="total > 0"
+          (click)="descargarClientes()"
+          title="Descargar en Excel todos los clientes"
+        >
           <span class="numero">{{ total }}</span>
           <span class="titulo">Total</span>
         </div>

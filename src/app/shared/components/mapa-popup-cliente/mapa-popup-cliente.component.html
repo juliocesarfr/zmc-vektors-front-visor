@@ -10,7 +10,21 @@
           <strong class="up-name">{{ clienteSeleccionado.propietario || 'SIN REGISTRO' }}</strong>
         </div>
       </div>
-      <button class="up-close" (click)="cerrarPopup($event)"><i class="pi pi-times"></i></button>
+      <div style="display: flex; align-items: center; gap: 0.35rem">
+            @if (mostrarBotonImprimir) {
+              <button
+                pButton
+                type="button"
+                class="p-button-outlined p-button-sm p-button-danger"
+                [icon]="imprimiendoPdf ? 'pi pi-spin pi-spinner' : 'pi pi-file-pdf'"
+                [label]="imprimiendoPdf ? 'PDF...' : 'Imprimir'"
+                [disabled]="imprimiendoPdf"
+                title="Imprimir ficha del cliente (PDF)"
+                (click)="imprimirPdf($event)"
+                style="padding: 0.25rem 0.5rem"
+              ></button>
+            }
+            <button class="up-close" (click)="cerrarPopup($event)"><i class="pi pi-times"></i></button>
     </div>
     <div class="up-suministro">
       <div class="up-sum-item primary">
@@ -59,6 +73,7 @@
             />
             <span style="font-weight: 900">Ver en Maps</span>
           </button>
+          </div>
         </div>
         <div class="up-grid grid-3">
           <div class="up-cell">

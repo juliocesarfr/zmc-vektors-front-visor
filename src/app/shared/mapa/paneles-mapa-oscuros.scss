@@ -877,19 +877,29 @@ $sombra-panel: 0 8px 32px rgba(0, 0, 0, 0.5);
         border-top-color: #fb923c;
       }
 
-      // Tarjeta "Sin Coord.": al hacer clic descarga el Excel de esos clientes.
+      // Tarjeta descargable ("Clientes", "Sin Coord.", etc.): al hacer clic descarga el Excel.
       &.descargable {
         cursor: pointer;
         transition: background 0.15s ease, transform 0.15s ease;
 
         &:hover {
-          background: rgba(251, 146, 60, 0.22);
+          background: rgba(96, 165, 250, 0.22);
           transform: translateY(-1px);
         }
 
         .titulo::after {
           content: " \2913";
-          color: #fb923c;
+          color: #60a5fa;
+        }
+
+        &.warn {
+          &:hover {
+            background: rgba(251, 146, 60, 0.22);
+          }
+
+          .titulo::after {
+            color: #fb923c;
+          }
         }
       }
 

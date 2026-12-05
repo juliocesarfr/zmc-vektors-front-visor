@@ -256,6 +256,11 @@ export class MapaVisorComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.controladorGis?.descargarSinCoordenadas() ?? Promise.resolve(0);
   }
 
+  /** Excel de todos los clientes cargados en la pantalla; devuelve cuántos salieron. */
+  descargarTodos(): Promise<number> {
+    return this.controladorGis?.descargarTodos() ?? Promise.resolve(0);
+  }
+
   ubicarFilaEnMapa(fila: FilaListado): void {
     const codigo = String(fila['codcliente'] ?? '').trim();
     const punto = this.customVectorLayers
@@ -310,6 +315,15 @@ export class MapaVisorComponent implements OnInit, AfterViewInit, OnDestroy {
     this.controladorGis?.quitarPredio();
     this.isBusquedaActiva = false;
     this.clearSearch.emit();
+  }
+
+  /** Imprime el formato ficha individual de un cliente desde su popup. */
+  descargarPdfCliente(registro: Record<string, unknown>): Promise<void> {
+    return this.controladorGis?.descargarPdfCliente(registro) ?? Promise.resolve();
+  }
+
+  get estaGenerandoPdf(): boolean {
+    return this.controladorGis?.estaGenerandoPdf ?? false;
   }
 
   private readonly avisar = (detalle: string): void => this.aviso.emit(detalle);

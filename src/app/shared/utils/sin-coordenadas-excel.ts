@@ -2,13 +2,7 @@ import type { ExcelService } from "@host/_servicios/reportes/excel.service";
 
 import { ConfigOrigenCoordenada } from "../constantes/coordenadas";
 import { extraerCoordenada } from "../mapa/geo.utils";
-import { ColumnaListado, FilaListado, descargarListadoExcel } from "./listado-excel";
-
-// Lo primero que se necesita para ubicar al cliente en el comercial.
-const COLUMNAS_IDENTIFICACION: ColumnaListado[] = [
-  { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
-  { campo: "codsuc", titulo: "Sucursal", anchoExcel: 12 },
-];
+import { ColumnaListado, FilaListado, descargarExcelRegistros } from "./listado-excel";
 
 export interface ReporteSinCoordenadas {
   titulo: string;
@@ -30,23 +24,17 @@ export function registrosSinCoordenadas(
 }
 
 /** Descarga el Excel de los registros sin coordenadas; devuelve cuántos salieron. */
-export async function descargarExcelSinCoordenadas(
+export function descargarExcelSinCoordenadas(
   excelService: ExcelService,
   reporte: ReporteSinCoordenadas,
 ): Promise<number> {
   const sinCoordenadas = registrosSinCoordenadas(reporte.registros, reporte.origen);
-  if (sinCoordenadas.length === 0) return 0;
-
-  const camposIdentificacion = new Set(COLUMNAS_IDENTIFICACION.map((columna) => columna.campo));
-  await descargarListadoExcel(excelService, {
+  return descargarExcelRegistros(excelService, {
     titulo: reporte.titulo,
     subcabecera: reporte.subcabecera,
     nombreArchivo: reporte.nombreArchivo,
-    columnas: [
-      ...COLUMNAS_IDENTIFICACION,
-      ...reporte.columnas.filter((columna) => !camposIdentificacion.has(columna.campo)),
-    ],
-    filas: sinCoordenadas.map((registro) => reporte.aFila?.(registro) ?? { ...registro }),
+    columnas: reporte.columnas,
+    registros: sinCoordenadas,
+    aFila: reporte.aFila,
   });
-  return sinCoordenadas.length;
 }

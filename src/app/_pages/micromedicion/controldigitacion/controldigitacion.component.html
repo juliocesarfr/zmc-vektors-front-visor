@@ -309,7 +309,12 @@
 
     @if (totalLecturas > 0) {
       <div class="cd-resumen">
-        <div class="card-resumen">
+        <div
+          class="card-resumen"
+          [class.descargable]="totalLecturas > 0"
+          (click)="descargarClientes()"
+          title="Descargar en Excel todas las lecturas"
+        >
           <span class="numero">{{ totalLecturas }}</span>
           <span class="titulo">Lecturas</span>
         </div>

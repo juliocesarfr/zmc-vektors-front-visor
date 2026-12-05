@@ -1,8 +1,8 @@
 import type OlMap from "ol/Map";
-import type { Extent } from "ol/extent";
+import type BaseLayer from "ol/layer/Base";
+import { getCenter, getHeight, getWidth, intersects, type Extent } from "ol/extent";
 import Circle from "ol/geom/Circle";
 import Polygon, { fromCircle } from "ol/geom/Polygon";
-import { getCenter, getHeight, getWidth } from "ol/extent";
 import { getPointResolution } from "ol/proj";
 
 export interface ImagenAreaMapa {
@@ -16,6 +16,8 @@ export interface ImagenAreaMapa {
   extension: Extent;
   /** La misma imagen sin pasar a texto, para usarla en otro lienzo (la vista 3D). */
   lienzo: HTMLCanvasElement;
+  /** Etiqueta de la capa base que se usó al capturar (p. ej. "Ortofoto Iquitos" o "Satelital"). */
+  capaBaseUsada?: string;
 }
 
 export interface OpcionesCaptura {
@@ -23,6 +25,8 @@ export interface OpcionesCaptura {
   textoAviso?: string | null;
   /** Píxeles del lado mayor de la imagen. */
   ladoMayorPx?: number;
+  /** Activa temporalmente la ortofoto (o satelital si no cubre el área) para la captura impresa. */
+  usarOrtofoto?: boolean;
 }
 
 // Lado mayor de la imagen: el doble de lo que se ve en un monitor común, para que los rótulos se lean impresos.
@@ -49,10 +53,14 @@ export async function capturarAreaMapa(
   const {
     textoAviso = "Generando PDF…",
     ladoMayorPx = LADO_MAYOR_POR_DEFECTO_PX,
+    usarOrtofoto = false,
   } = opciones;
   const capasDibujo = map.getAllLayers().filter((capa) => capa.get("isDrawLayer") && capa.getVisible());
   const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
   const extension = ajustarProporcion(contorno.getExtent(), proporcionAnchoAlto);
+  const fondo = usarOrtofoto
+    ? activarCapaOrtofoto(map, extension)
+    : { restaurar: () => undefined, capaBaseUsada: undefined };
 
   const tamanoImagen: [number, number] =
     proporcionAnchoAlto >= 1
@@ -87,8 +95,10 @@ export async function capturarAreaMapa(
       metrosPorPixel: getPointResolution(vista.getProjection(), resolucion, getCenter(extension), "m"),
       extension,
       lienzo,
+      capaBaseUsada: fondo.capaBaseUsada,
     };
   } finally {
+    fondo.restaurar();
     capasDibujo.forEach((capa) => capa.setVisible(true));
     map.setSize(tamanoOriginal);
     vista.setRotation(rotacionOriginal);
@@ -147,6 +157,64 @@ function esperarDibujoCompleto(map: OlMap): Promise<void> {
     map.once("rendercomplete", alTerminar);
     map.render();
   });
+}
+
+/**
+ * Prende temporalmente la ortofoto publicada (priorizando "Ortofoto Iquitos" u otra ortofoto
+ * que cubra `extension`; si la EPS no tiene ortofoto, usa la capa satelital) y devuelve la
+ * función de restauración junto con el nombre de la capa base usada.
+ */
+function activarCapaOrtofoto(
+  map: OlMap,
+  extension: Extent,
+): { restaurar: () => void; capaBaseUsada?: string } {
+  const esCapaOrtofoto = (capa: BaseLayer): boolean => {
+    if (capa.get("esOrtofoto")) return true;
+    const texto = [capa.get("etiquetaOrtofoto"), capa.get("idOrtofoto"), capa.get("title"), capa.get("name")]
+      .filter(Boolean)
+      .join(" ");
+    return /ortofoto/i.test(texto);
+  };
+
+  const capasBase = map
+    .getLayers()
+    .getArray()
+    .filter((capa): capa is BaseLayer => Boolean(capa.get("tipoFondo") || esCapaOrtofoto(capa)));
+  if (capasBase.length === 0) return { restaurar: () => undefined };
+
+  const estadoPrevio = capasBase.map((capa) => ({ capa, visible: capa.getVisible() }));
+  const ortofotos = capasBase.filter(esCapaOrtofoto);
+  const etiquetaDe = (capa: BaseLayer): string =>
+    String(capa.get("etiquetaOrtofoto") ?? capa.get("title") ?? capa.get("idOrtofoto") ?? "").trim();
+  const esIquitos = (capa: BaseLayer): boolean => /iquitos/i.test(etiquetaDe(capa));
+  const cubreArea = (capa: BaseLayer): boolean => {
+    const extOrto = capa.get("extensionOrtofoto") as Extent | undefined;
+    return !extOrto || intersects(extOrto, extension);
+  };
+
+  const elegida =
+    ortofotos.find((c) => esIquitos(c) && cubreArea(c)) ??
+    ortofotos.find(cubreArea) ??
+    ortofotos.find(esIquitos) ??
+    ortofotos[0] ??
+    capasBase.find((c) => c.get("tipoFondo") === "satelital");
+
+  for (const capa of capasBase) {
+    capa.setVisible(capa === elegida);
+  }
+
+  const capaBaseUsada = elegida
+    ? esCapaOrtofoto(elegida)
+      ? etiquetaDe(elegida) || "Ortofoto"
+      : "Satelital"
+    : undefined;
+
+  return {
+    capaBaseUsada,
+    restaurar: () => {
+      for (const { capa, visible } of estadoPrevio) capa.setVisible(visible);
+    },
+  };
 }
 
 /** Junta en un lienzo los lienzos de cada capa, con su opacidad y su posición (ejemplo "export-map" de OpenLayers). */

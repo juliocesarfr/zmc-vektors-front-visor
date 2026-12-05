@@ -33,12 +33,16 @@ export const CAPAS_BASE_UI: CapaBaseUi[] = [
 ];
 
 export function crearCapaOsm(visible = true): TileLayer<OSM> {
-  return new TileLayer({ source: new OSM(), visible });
+  const capa = new TileLayer({ source: new OSM(), visible });
+  capa.set("tipoFondo", "osm");
+  return capa;
 }
 
 export function crearCapaSatelital(visible = false): TileLayer<XYZ> {
   // Sin `crossOrigin` el lienzo queda bloqueado y el mapa no se puede pasar a PDF.
-  return new TileLayer({ source: new XYZ({ url: URL_GOOGLE_SATELITAL, crossOrigin: "anonymous" }), visible });
+  const capa = new TileLayer({ source: new XYZ({ url: URL_GOOGLE_SATELITAL, crossOrigin: "anonymous" }), visible });
+  capa.set("tipoFondo", "satelital");
+  return capa;
 }
 
 /**

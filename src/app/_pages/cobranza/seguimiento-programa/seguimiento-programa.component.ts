@@ -665,8 +665,9 @@ export class SeguimientoProgramaComponent
         registros: () => this.registros ?? [],
         aFila: (registro) => this.aFilaTabla(registro as RegistroCorte),
         subcabecera: () => [
+          `Tipo: ${this.modo.titulo}`,
           `Sucursal: ${this.selectedSucursal?.descripcion ?? "-"}`,
-          this.esColaSupervisor ? "Cola de reaperturas" : `Programa: ${this.nroPrecorte ?? "-"}`,
+          this.esColaSupervisor ? "Programa: Cola de reaperturas" : `Programa: ${this.nroPrecorte ?? "-"}`,
         ],
         excelService: this.excelService,
       },
@@ -931,6 +932,15 @@ export class SeguimientoProgramaComponent
   // ============================================================
   // UTIL
   // ============================================================
+
+  /** Clic en la tarjeta "Total": Excel de todos los clientes cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.total === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} clientes exportados.`);
+    }
+  }
 
   /** Clic en la tarjeta "Sin Coord.": Excel de los clientes cargados que no se pintan en el mapa. */
   async descargarSinCoordenadas(): Promise<void> {

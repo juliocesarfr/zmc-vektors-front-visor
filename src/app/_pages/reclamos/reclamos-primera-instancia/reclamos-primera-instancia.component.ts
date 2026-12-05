@@ -769,8 +769,9 @@ export class ReclamosPrimeraInstanciaComponent implements OnInit, AfterViewInit,
     return [
       `Sede: ${this.getDescSede()}`,
       `Oficina: ${this.getDescOficina()}`,
-      `Tipo: ${this.getDescTipoReclamo()}`,
-      `Del ${this.datePipe.transform(this.fechaInicial, "dd/MM/yyyy")} al ${this.datePipe.transform(this.fechaFinal, "dd/MM/yyyy")}`,
+      `Tipo Reclamo: ${this.getDescTipoReclamo()}`,
+      `Concepto: ${this.getDescConcepto()}`,
+      `Fecha: ${this.datePipe.transform(this.fechaInicial, "dd/MM/yyyy")} al ${this.datePipe.transform(this.fechaFinal, "dd/MM/yyyy")}`,
     ];
   }
 
@@ -958,6 +959,15 @@ export class ReclamosPrimeraInstanciaComponent implements OnInit, AfterViewInit,
   // El backend responde 200 con success=false y el detalle en mensaje (p. ej. error SQL de la base GIS).
   private mensajeDeError(mensaje: string | undefined): string {
     return mensaje?.trim() || "Ocurrió un error al consultar los reclamos";
+  }
+
+  /** Clic en la tarjeta "Reclamos": Excel de todos los reclamos cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalReclamos === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} registros exportados.`);
+    }
   }
 
   /** Clic en la tarjeta "Sin Coord.": Excel de los reclamos cargados que no se pintan en el mapa. */

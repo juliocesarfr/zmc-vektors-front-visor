@@ -1030,7 +1030,13 @@ export class ConsultasComponent
         subcabecera: () => [
           `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
           `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-          `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
+          `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
+          `Estado Servicio: ${this.getDescEstadoServicio()}`,
+          `Tipo Servicio: ${this.getDescTipoServicio()}`,
+          `Categoría: ${this.getDescTarifa()}`,
+          `Urbanización: ${this.getDescUrbanizacion()}`,
+          `Tipo Actividad: ${this.getDescActividad()}`,
+          `Tipo de Usuario: ${this.getDescTipoUsuario()}`,
         ],
         excelService: this.excelService,
       },
@@ -1222,6 +1228,21 @@ export class ConsultasComponent
   // El backend responde 200 con success=false y el detalle en mensaje (p. ej. error SQL de la base GIS).
   private mensajeDeError(mensaje: string | undefined): string {
     return mensaje?.trim() || "Ocurrió un error al consultar el padrón de clientes";
+  }
+
+  /** Clic en la tarjeta "Clientes": Excel de todos los clientes cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalClientes === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} clientes exportados.`);
+    }
+  }
+
+  /** Imprime el reporte ficha individual del cliente abierto en el popup. */
+  imprimirFichaCliente(): void {
+    if (!this.clienteSeleccionado) return;
+    void this.controladorGis?.descargarPdfCliente(this.clienteSeleccionado);
   }
 
   /** Clic en la tarjeta "Sin Coord.": Excel de los clientes cargados que no se pintan en el mapa. */

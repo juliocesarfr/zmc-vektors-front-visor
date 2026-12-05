@@ -85,6 +85,83 @@ export const COLUMNAS_OCULTAS = new Set([
   "roughness", "hor_reg", "plano_pdf", "plano_dwg", "plano_dxf", "doc_adicional",
 ]);
 
+// Traduce al español los nombres de columnas GIS en inglés o abreviados cuando la capa no declara `atributos`.
+const ETIQUETAS_ATRIBUTOS_ES: Record<string, string> = {
+  id: "ID",
+  objectid: "ID de objeto",
+  globalid: "ID global",
+  departmentcode: "Cód. departamento",
+  department: "Departamento",
+  provincecode: "Cód. provincia",
+  province: "Provincia",
+  districtcode: "Cód. distrito",
+  district: "Distrito",
+  ubigeo: "Ubigeo",
+  zonecode: "Cód. zona",
+  zone: "Zona",
+  sectorcode: "Cód. sector",
+  sector: "Sector",
+  squarecode: "Cód. manzana",
+  square: "Manzana",
+  blockcode: "Cód. manzana",
+  parcelcode: "Cód. lote",
+  parcel: "Lote",
+  lotcode: "Cód. lote",
+  lotecode: "Cód. lote",
+  sublotecode: "Cód. sublote",
+  sublotcode: "Cód. sublote",
+  sublote: "Sublote",
+  catastral: "Cód. catastral",
+  cadastral: "Cód. catastral",
+  cupcode: "Cód. CUP",
+  suministro: "Suministro",
+  ownedby: "Propietario",
+  owner: "Propietario",
+  managedby: "Administrado por",
+  locality: "Localidad",
+  urbanization: "Urbanización",
+  urbancode: "Cód. urbanización",
+  street: "Calle / Vía",
+  streetname: "Nombre de vía",
+  streetcode: "Cód. vía",
+  roadname: "Nombre de vía",
+  roadcode: "Cód. vía",
+  address: "Dirección",
+  housenumber: "Nro. municipal",
+  doornumber: "Nro. puerta",
+  municipalnumber: "Nro. municipal",
+  area: "Área",
+  shapearea: "Área",
+  starea: "Área",
+  perimeter: "Perímetro",
+  shapeleng: "Perímetro",
+  shapelength: "Perímetro",
+  stlength: "Perímetro",
+  length: "Longitud",
+  diameter: "Diámetro",
+  material: "Material",
+  status: "Estado",
+  state: "Estado",
+  type: "Tipo",
+  name: "Nombre",
+  description: "Descripción",
+  code: "Código",
+  enabled: "Habilitado",
+  active: "Activo",
+  comments: "Observaciones",
+  notes: "Notas",
+  observation: "Observación",
+  createdby: "Creado por",
+  createuser: "Creado por",
+  createddate: "Fecha de creación",
+  createdat: "Fecha de creación",
+  lastupdate: "Última actualización",
+  updatedat: "Última actualización",
+  modifieddate: "Última actualización",
+  updatedby: "Modificado por",
+  lasteditor: "Modificado por",
+};
+
 const PRIORIDAD_POLIGONO = 2;
 
 // Medio lado del cuadrito que se busca alrededor del punto del cliente: unos 2 m.
@@ -476,11 +553,16 @@ export class ConsultaCapasGisService {
       ? Object.entries(atributos)
       : Object.keys(propiedades)
           .filter((columna) => !COLUMNAS_OCULTAS.has(columna.toLowerCase()))
-          .map((columna) => [columna, this.gis.etiquetaCapa(columna)] as const);
+          .map((columna) => [columna, this.etiquetaAtributo(columna)] as const);
 
     return columnas
       .map(([columna, etiqueta]) => ({ etiqueta, valor: this.formatearValor(propiedades[columna]) }))
       .filter((atributo) => atributo.valor !== "");
+  }
+
+  private etiquetaAtributo(columna: string): string {
+    const clave = columna.toLowerCase().replace(/[\s_-]+/g, "");
+    return ETIQUETAS_ATRIBUTOS_ES[clave] ?? this.gis.etiquetaCapa(columna);
   }
 
   private formatearValor(valor: unknown): string {

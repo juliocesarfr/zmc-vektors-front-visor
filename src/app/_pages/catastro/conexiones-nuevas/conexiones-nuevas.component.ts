@@ -812,8 +812,13 @@ export class ConexionesNuevasComponent
     return [
       `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
       `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-      `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
-      `Del ${this.datePipe.transform(this.fechaInicial, "dd/MM/yyyy")} al ${this.datePipe.transform(this.fechaFinal, "dd/MM/yyyy")}`,
+      `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
+      `Estado Servicio: ${this.getDescEstadoServicio()}`,
+      `Tipo Servicio: ${this.getDescTipoServicio()}`,
+      `Categoría: ${this.getDescTarifa()}`,
+      `Trámite Ingreso: ${this.getDescTramiteIngreso()}`,
+      `Tipo Actividad: ${this.getDescActividad()}`,
+      `Fecha: ${this.datePipe.transform(this.fechaInicial, "dd/MM/yyyy")} al ${this.datePipe.transform(this.fechaFinal, "dd/MM/yyyy")}`,
     ];
   }
 
@@ -975,6 +980,15 @@ export class ConexionesNuevasComponent
   // El backend responde 200 con success=false y el detalle en mensaje (p. ej. error SQL de la base GIS).
   private mensajeDeError(mensaje: string | undefined): string {
     return mensaje?.trim() || "Ocurrió un error al consultar las conexiones nuevas";
+  }
+
+  /** Clic en la tarjeta "Conexiones": Excel de todos los registros cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalConexiones === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} registros exportados.`);
+    }
   }
 
   /** Clic en la tarjeta "Sin Coord.": Excel de los clientes cargados que no se pintan en el mapa. */

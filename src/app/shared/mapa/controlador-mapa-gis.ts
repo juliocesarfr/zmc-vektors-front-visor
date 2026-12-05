@@ -1,7 +1,6 @@
 import type OlMap from "ol/Map";
-import Polygon from "ol/geom/Polygon";
+import Polygon, { fromCircle, fromExtent } from "ol/geom/Polygon";
 import Circle from "ol/geom/Circle";
-import { fromCircle } from "ol/geom/Polygon";
 import { getArea } from "ol/sphere";
 import type Geometry from "ol/geom/Geometry";
 import type { Coordinate } from "ol/coordinate";
@@ -11,7 +10,7 @@ import { getCenter } from "ol/extent";
 import { get as obtenerProyeccion, getPointResolution } from "ol/proj";
 import { switchMap } from "rxjs/operators";
 import type { ExcelService } from "@host/_servicios/reportes/excel.service";
-import type VectorLayer from "ol/layer/Vector";
+import VectorLayer from "ol/layer/Vector";
 import type VectorSource from "ol/source/Vector";
 
 import type {
@@ -27,7 +26,7 @@ import { AccionDibujo, MenuDibujos } from "./menu-dibujos";
 import { PredioBuscado } from "./predio-buscado";
 import { CalleBuscada } from "./calle-buscada";
 import { RotacionMapa } from "./rotacion-mapa";
-import { registrosDentroDeArea } from "./geo.utils";
+import { extraerCoordenada, registrosDentroDeArea } from "./geo.utils";
 import { capturarAreaMapa, mostrarAvisoMapa, proporcionDelArea } from "./exportar-imagen-mapa";
 import { construirTerreno } from "./vista-3d/terreno";
 import { Ventana3d } from "./vista-3d/ventana-3d";
@@ -35,9 +34,19 @@ import { descargarExcelSinCoordenadas } from "../utils/sin-coordenadas-excel";
 import {
   ColumnaListado,
   FilaListado,
+  descargarExcelRegistros,
   descargarListadoExcel,
+  direccionDe,
 } from "../utils/listado-excel";
-import { descargarReporteArea } from "../utils/pdf/reporte-area-pdf";
+import { cargarFotosPredioYMedidor, type FotosPredioCliente } from "../utils/fotos-cliente";
+import {
+  descargarReporteArea,
+  type CapaActivaPdf,
+  type FichaClienteAreaPdf,
+  type ItemLeyendaPdf,
+} from "../utils/pdf/reporte-area-pdf";
+import { estadoServicioDe } from "../constantes/estados-servicio";
+import { colorPorEstadoLectura } from "../constantes/colores-mapa";
 
 /** Dibujos que encierran un área y por eso tienen listado de clientes; la regla solo mide. */
 type AreaDibujada = Polygon | Circle;
@@ -60,6 +69,10 @@ const MARGENES_LATERALES_PX = [380, 420];
 const ANCHO_MINIMO_MARGEN_LATERAL_PX = 1100;
 // Cerca para reconocer la manzana, sin llegar al zoom en que el mapa base se ve borroso.
 const ZOOM_MAXIMO_ENCUADRE = 19;
+// Umbrales en metros para detectar cuando el área dibujada corresponde a un solo cliente.
+const DISTANCIA_MAX_AREA_CLIENTE_M = 120;
+const DISTANCIA_PROXIMIDAD_CLIENTE_M = 25;
+const RADIO_PLANO_CLIENTE_M = 35;
 
 export interface ListadoMapaGis {
   columnas: ColumnaListado[];
@@ -279,6 +292,13 @@ export class ControladorMapaGis {
     this.dibujoListado = undefined;
   }
 
+  /** Vuelve a proyectar el listado abierto tras completar datos en segundo plano. */
+  refrescarListado(): void {
+    if (this.dibujoListado && esAreaDibujada(this.dibujoListado)) {
+      this.filasListado = this.clientesEnArea(this.dibujoListado);
+    }
+  }
+
   /**
    * Encuadra en la parte del mapa que no tapan el panel de capas, el popup del cliente
    * ni la tabla, para que el área dibujada o el cliente elegido queden a la vista.
@@ -363,6 +383,20 @@ export class ControladorMapaGis {
     });
   }
 
+  /** Excel de todos los registros cargados en la pantalla; devuelve cuántos salieron. */
+  descargarTodos(): Promise<number> {
+    const listado = this.opciones.listado;
+    if (!listado) return Promise.resolve(0);
+    return descargarExcelRegistros(listado.excelService, {
+      titulo: listado.tituloReporte,
+      subcabecera: listado.subcabecera(),
+      nombreArchivo: listado.nombreArchivo.replace(/area_$/, ""),
+      columnas: listado.columnas,
+      registros: listado.registros(),
+      aFila: listado.aFila,
+    });
+  }
+
   private async descargarExcelDe(area: AreaDibujada): Promise<void> {
     const listado = this.opciones.listado!;
     const filas = this.clientesEnArea(area);
@@ -382,25 +416,97 @@ export class ControladorMapaGis {
     return this.descargarPdfDe(this.dibujoListado, filas);
   }
 
-  /** Plano del área y listado de sus clientes; sin datos cargados sale solo el plano. */
+  /** Imprime el formato ficha individual de un cliente (plano con ortofoto centrado en el predio + fotos y datos). */
+  async descargarPdfCliente(
+    registro: Record<string, unknown>,
+    coordenada?: Coordinate,
+  ): Promise<void> {
+    const listado = this.opciones.listado;
+    if (!listado || this.estaGenerandoPdf || !registro) return;
+
+    const coord = coordenada ?? extraerCoordenada(registro, listado.origen);
+    if (!coord) {
+      this.opciones.avisar("El cliente no tiene coordenadas para generar el plano.");
+      return;
+    }
+
+    const proyeccion = this.map.getView().getProjection();
+    const metrosPorUnidad = getPointResolution(proyeccion, 1, coord, "m") || 1;
+    const delta = RADIO_PLANO_CLIENTE_M / metrosPorUnidad;
+    const area = fromExtent([coord[0] - delta, coord[1] - delta, coord[0] + delta, coord[1] + delta]);
+    const fila = listado.aFila ? listado.aFila(registro) : { ...registro };
+
+    await this.generarPdf(area, [fila], fila);
+  }
+
+  /**
+   * Plano del área con ortofoto y todas las capas seleccionadas.
+   * Si por distancia y contenido corresponde a un solo cliente, usa el formato de ficha individual.
+   */
   private async descargarPdfDe(area: AreaDibujada, filas?: FilaListado[]): Promise<void> {
     const listado = this.opciones.listado;
     if (!listado || this.estaGenerandoPdf) return;
     if (!this.tieneTamano(area)) return;
 
+    const filasListado = filas ?? (this.hayRegistros() ? this.clientesEnArea(area) : null);
+    const clienteUnico = this.detectarClienteUnicoEnArea(area, filasListado);
+    await this.generarPdf(area, clienteUnico ? [clienteUnico] : filasListado, clienteUnico);
+  }
+
+  private async generarPdf(
+    area: AreaDibujada,
+    filasListado: FilaListado[] | null,
+    clienteUnico?: FilaListado,
+  ): Promise<void> {
+    const listado = this.opciones.listado;
+    if (!listado || this.estaGenerandoPdf) return;
+
     this.estaGenerandoPdf = true;
     try {
-      const imagen = await capturarAreaMapa(this.map, area, proporcionDelArea(area));
+      const codsuc = clienteUnico
+        ? textoCampo(clienteUnico, ["codsuc"], "") || String(sessionStorage.getItem("codsuc") ?? "").trim()
+        : "";
+      const codcliente = clienteUnico
+        ? textoCampo(clienteUnico, ["codcliente", "nroSuministro", "suministro"], "")
+        : "";
+
+      const [imagen, fotos] = await Promise.all([
+        capturarAreaMapa(this.map, area, proporcionDelArea(area), { usarOrtofoto: true }),
+        clienteUnico && codsuc && codcliente
+          ? cargarFotosPredioYMedidor(this.opciones.gis.controlImg, codsuc, codcliente)
+          : Promise.resolve<FotosPredioCliente>({}),
+      ]);
+
+      const cliente: FichaClienteAreaPdf | undefined = clienteUnico
+        ? {
+            codcliente: codcliente || "-",
+            propietario: textoCampo(clienteUnico, ["propietario", "cliente", "nombre"]),
+            direccion:
+              textoCampo(clienteUnico, ["direccion", "direccionCompleta"], "") ||
+              direccionDe(clienteUnico) ||
+              "-",
+            nromedidor: textoCampo(clienteUnico, ["nromed", "nromedidor"]),
+            fotoFachada: fotos.fachada,
+            fotoMedidor: fotos.medidor,
+          }
+        : undefined;
+
       const proyeccion = this.map.getView().getProjection();
       const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
+      const capasSeleccionadas = this.obtenerCapasSeleccionadas(imagen.capaBaseUsada);
+
       await descargarReporteArea({
         titulo: this.tituloExcelListado,
         subcabecera: listado.subcabecera(),
-        nombreArchivo: listado.nombreArchivo,
+        codigoCatastral: clienteUnico ? construirCodigoCatastral([clienteUnico]) : undefined,
+        nombreArchivo: clienteUnico && codcliente ? `${listado.nombreArchivo}_${codcliente}` : listado.nombreArchivo,
         columnas: listado.columnas,
-        filas: filas ?? (this.hayRegistros() ? this.clientesEnArea(area) : null),
+        filas: filasListado,
         imagen,
         areaMetrosCuadrados: getArea(contorno, { projection: proyeccion }),
+        capasSeleccionadas,
+        cliente,
+        incluirTabla: !clienteUnico,
         logo: logoValido(listado.excelService.imagePath),
         usuario: sessionStorage.getItem("codusu") ?? undefined,
       });
@@ -414,6 +520,77 @@ export class ControladorMapaGis {
     } finally {
       this.estaGenerandoPdf = false;
     }
+  }
+
+  /**
+   * Detecta si el área dibujada corresponde por tamaño/distancia a un solo cliente:
+   * - exactamente 1 cliente dentro de un área compacta (<= DISTANCIA_MAX_AREA_CLIENTE_M), o
+   * - área pequeña (<= 60 m) sin puntos dentro pero con un único cliente a <= DISTANCIA_PROXIMIDAD_CLIENTE_M del centro.
+   */
+  private detectarClienteUnicoEnArea(
+    area: AreaDibujada,
+    filasListado: FilaListado[] | null,
+  ): FilaListado | undefined {
+    const listado = this.opciones.listado;
+    if (!listado) return undefined;
+
+    const proyeccion = this.map.getView().getProjection();
+    const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
+    const ext = contorno.getExtent();
+    const centro = getCenter(ext);
+    const metrosPorUnidad = getPointResolution(proyeccion, 1, centro, "m") || 1;
+    const ladoMayorM = Math.max(getWidth(ext), getHeight(ext)) * metrosPorUnidad;
+
+    if (filasListado?.length === 1 && ladoMayorM <= DISTANCIA_MAX_AREA_CLIENTE_M) {
+      return filasListado[0];
+    }
+
+    if ((!filasListado || filasListado.length === 0) && ladoMayorM <= 60 && this.hayRegistros()) {
+      const cercanos: Record<string, unknown>[] = [];
+      for (const registro of listado.registros()) {
+        const coord = extraerCoordenada(registro, listado.origen);
+        if (!coord) continue;
+        const distM = Math.hypot(coord[0] - centro[0], coord[1] - centro[1]) * metrosPorUnidad;
+        if (distM <= DISTANCIA_PROXIMIDAD_CLIENTE_M) {
+          cercanos.push(registro);
+          if (cercanos.length > 1) return undefined;
+        }
+      }
+      if (cercanos.length === 1) {
+        return listado.aFila ? listado.aFila(cercanos[0]) : { ...cercanos[0] };
+      }
+    }
+
+    return undefined;
+  }
+
+  private obtenerCapasSeleccionadas(capaBaseUsada?: string): string[] {
+    const nombres: string[] = [];
+    const agregar = (etiqueta: string) => {
+      const limpio = etiqueta.trim();
+      if (limpio && !nombres.includes(limpio)) nombres.push(limpio);
+    };
+
+    if (capaBaseUsada) agregar(capaBaseUsada);
+
+    for (const { rol, capa } of this.opciones.capasComerciales()) {
+      if (capa.getVisible()) agregar(this.opciones.gis.etiquetaCapa(rol));
+    }
+    for (const { rol, capa } of this.opciones.capasTecnicas()) {
+      if (capa.getVisible()) agregar(this.opciones.gis.etiquetaCapa(rol));
+    }
+
+    const hayVectorDatos = this.map.getAllLayers().some((capa) => {
+      if (!capa.getVisible() || capa.get("isDrawLayer")) return false;
+      if (!(capa instanceof VectorLayer)) return false;
+      const src = capa.getSource();
+      return Boolean(src && src.getFeatures().length > 0);
+    });
+    if (hayVectorDatos && !nombres.some((n) => /usuario|cliente/i.test(n))) {
+      agregar("Usuarios / Clientes");
+    }
+
+    return nombres;
   }
 
   /**
@@ -515,6 +692,37 @@ export class ControladorMapaGis {
       ...acciones3d,
     ];
   }
+}
+
+function textoCampo(registro: FilaListado, claves: string[], respaldo = "-"): string {
+  for (const clave of claves) {
+    const valor = registro[clave];
+    if (valor !== null && valor !== undefined && String(valor).trim() !== "") {
+      return String(valor).trim();
+    }
+  }
+  return respaldo;
+}
+
+function construirCodigoCatastral(filas: FilaListado[] | null): string | undefined {
+  if (!filas || filas.length === 0) return undefined;
+
+  const recoger = (claves: string[]): string => {
+    const unicos: string[] = [];
+    for (const fila of filas) {
+      const val = textoCampo(fila, claves, "");
+      if (val && !unicos.includes(val)) unicos.push(val);
+    }
+    if (unicos.length === 0) return "-";
+    return unicos.length <= 3 ? unicos.join(", ") : `${unicos.slice(0, 3).join(", ")}…`;
+  };
+
+  return [
+    `Sector: ${recoger(["codsector", "sector", "cod_sector"])}`,
+    `Manzana: ${recoger(["codmza", "manzana", "cod_mzna"])}`,
+    `Lote: ${recoger(["nrolote", "lote", "cod_lote"])}`,
+    `Nro. Sublote: ${recoger(["nrosublote", "sublote"])}`,
+  ].join("   ·   ");
 }
 
 // Si la empresa no tiene logo de reportes el servicio deja "data:image/png;base64,undefined".

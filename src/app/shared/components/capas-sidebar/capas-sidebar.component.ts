@@ -138,12 +138,17 @@ export class CapasSidebarComponent implements OnChanges {
       const foto = crearCapaOrtofoto(this.gis.urlWms(), ortofoto.capa, extension);
       // El vuelo cubre solo una parte: alrededor se ve el satelital en vez de un fondo en blanco.
       const grupo = new LayerGroup({ layers: [crearCapaSatelital(true), foto], visible: false });
+      grupo.set("esOrtofoto", true);
+      grupo.set("idOrtofoto", ortofoto.id);
+      grupo.set("etiquetaOrtofoto", ortofoto.etiqueta);
+      grupo.set("extensionOrtofoto", extension);
       this.capasOrtofoto.set(ortofoto.id, grupo);
       capas.insertAt(indice++, grupo);
     }
 
     for (const c of this.gis.capasTecnicasParaUi()) {
       const capa = crearCapaWms(this.gis.urlWms(), c.capa, false, 1, this.gis.sldCapa(c.id));
+      capa.set("etiquetaCapa", c.label);
       this.capasTecnicas.set(c.id, capa);
       capas.insertAt(indice++, capa);
     }
