@@ -81,6 +81,7 @@ import {
 
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const TODOS = "ALL";
 
 /** Columnas de la tabla y del Excel de los clientes del área dibujada y de los que no tienen coordenadas. */
@@ -716,13 +717,14 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
       },
     });
 
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = elementoEnPixel(
-        this.map,
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
         evento.pixel,
-        (capa) => (capa === this.carsLayer || capa === this.clientesLayer) && !capa.get(MARCA_CAPA_RESALTADO),
-      )?.elemento;
+        (capa) => (capa === this.carsLayer || capa === this.clientesLayer) && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature?.get("_tipo") === "car") {
         this.filtrarPorCar(feature.get("_claveCar"));

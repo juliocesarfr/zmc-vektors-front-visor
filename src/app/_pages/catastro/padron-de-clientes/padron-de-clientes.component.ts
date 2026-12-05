@@ -61,6 +61,7 @@ import {
 import { estaUsandoHerramientas } from "../../../shared/mapa/herramientas-medicion";
 import { MARCA_CAPA_RESALTADO } from "../../../shared/mapa/interaccion-gis";
 import { elementoPropioEn } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 import { ControladorMapaGis } from "../../../shared/mapa/controlador-mapa-gis";
 import { PanelesMapaGisComponent } from "../../../shared/components/paneles-mapa-gis/paneles-mapa-gis.component";
 import { ColumnaListado, FilaListado, direccionDe } from "../../../shared/utils/listado-excel";
@@ -918,14 +919,12 @@ export class PadronDeClientesComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evt) => {
+    this.map.on("singleclick", async (evt) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = elementoPropioEn(
-        this.map,
-        evt.pixel,
-        TOLERANCIA_CLIC_PX,
-        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO),
-      );
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map, evt.pixel, (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO), TOLERANCIA_CLIC_PX);
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarFeature(feature);
@@ -998,6 +997,8 @@ export class PadronDeClientesComponent
   /** Muestra lo que tendrá el shape y descarga solo si el usuario confirma. */
   descargarShape(): void {
     if (this.descargandoShape) return;
+    // Lo seleccionado (lote del clic o predio buscado) no queda resaltado al descargar.
+    this.controladorGis?.quitarSeleccion();
     const extension = this.map.getView().calculateExtent(this.map.getSize());
     const capasGis = [
       ...this.capasComercialesConsultables(),

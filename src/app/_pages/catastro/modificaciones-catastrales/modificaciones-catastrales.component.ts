@@ -83,6 +83,7 @@ import {
 
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 interface TipoModificacionUI {
   codigo: TipoModificacionCatastral;
   descripcion: string;
@@ -784,13 +785,14 @@ export class ModificacionesCatastralesComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = elementoEnPixel(
-        this.map,
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
         evento.pixel,
-        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO),
-      )?.elemento;
+        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarFeature(feature);
@@ -861,6 +863,8 @@ export class ModificacionesCatastralesComponent
   /** Muestra lo que tendrá el shape y descarga solo si el usuario confirma. */
   descargarShape(): void {
     if (this.descargandoShape) return;
+    // Lo seleccionado (lote del clic o predio buscado) no queda resaltado al descargar.
+    this.controladorGis?.quitarSeleccion();
     const extension = this.map.getView().calculateExtent(this.map.getSize());
     const capasGis = [
       ...this.capasComercialesConsultables(),

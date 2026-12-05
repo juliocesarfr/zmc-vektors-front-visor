@@ -271,6 +271,12 @@ export class ControladorMapaGis {
       });
   }
 
+  /** Marca un lote ya conocido (el que el usuario clicó) para un cliente, sin buscarlo ni mover el mapa. */
+  marcarLoteSinMover(geometria: Geometry, codcliente: string, sinMedidor = false): void {
+    this.quitarPredio();
+    this.predio.mostrar(geometria, codcliente, sinMedidor);
+  }
+
   actualizarPredioSinMedidor(sinMedidor: boolean): void {
     this.predio.actualizarSinMedidor(sinMedidor);
   }
@@ -319,6 +325,12 @@ export class ControladorMapaGis {
   quitarPredio(): void {
     this.busquedaPredio?.unsubscribe();
     this.predio.limpiar();
+  }
+
+  /** Desmarca el lote consultado con un clic y el predio buscado: al descargar las capas no queda nada resaltado. */
+  quitarSeleccion(): void {
+    this.cerrarPopupGis();
+    this.quitarPredio();
   }
 
   // ---------- Listado del área dibujada ----------

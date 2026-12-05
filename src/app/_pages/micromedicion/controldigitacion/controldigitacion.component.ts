@@ -124,6 +124,7 @@ import {
 
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 /** Qué ficha muestra el popup según la capa en que se hizo clic. */
 type TipoPopup = "lectura" | "agua" | "alcantarillado";
 
@@ -929,13 +930,14 @@ export class ControldigitacionComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evt) => {
+    this.map.on("singleclick", async (evt) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const encontrado = elementoEnPixel(
-        this.map,
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
         evt.pixel,
-        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO),
-      );
+        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const encontrado = elegidoEnPunto;
 
       if (encontrado) {
         this.seleccionarFeature(encontrado.elemento, this.tipoPopupDeCapa(encontrado.capa));

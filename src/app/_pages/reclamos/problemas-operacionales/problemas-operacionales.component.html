@@ -158,7 +158,7 @@
         @if (sinCoordenadas > 0) {
           <div class="card-resumen warn" title="Solicitudes sin coordenada: no se ven en el mapa, pero salen en el Excel">
             <span class="numero">{{ sinCoordenadas | number }}</span>
-            <span class="titulo">Sin coord.</span>
+            <span class="titulo" title="Clientes del sistema comercial que no tienen ficha catastral en el GIS: no se pueden ubicar en el mapa. Clic para descargar el Excel con el motivo.">Sin ficha GIS</span>
           </div>
         }
       </div>

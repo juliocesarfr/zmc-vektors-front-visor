@@ -94,6 +94,7 @@ import { RegistroCorte } from "@host/_models/vektors/Cobranza/RegistroCorte";
 
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const COLOR_SIN_ESTADO = "#64748b";
 
 const COLUMNAS_TABLA_PROGRAMA: ColumnaListado[] = [
@@ -729,9 +730,12 @@ export class SeguimientoProgramaComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evt) => {
+    this.map.on("singleclick", async (evt) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const f = elementoEnPixel(this.map, evt.pixel, (capa) => capa === this.cortesLayer, 6)?.elemento;
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map, evt.pixel, (capa) => capa === this.cortesLayer, 6);
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const f = elegidoEnPunto?.elemento;
       if (f) {
         this.seleccionarFeature(f);
       } else {

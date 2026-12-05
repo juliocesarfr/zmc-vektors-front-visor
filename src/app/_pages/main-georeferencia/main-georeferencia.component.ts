@@ -79,6 +79,7 @@ import { BusquedaAvanzadaClientesRequest } from '../../../../../host/src/app/_mo
 
 import { FotosFichaClienteComponent } from "../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel, mostrarListaEnMapa } from "../../shared/mapa/elegir-elemento-en-pixel";
 type TipoPopup = "lectura" | "agua" | "alcantarillado";
 
 /** Columnas de la tabla y del Excel de los clientes que caen en el área dibujada. */
@@ -196,6 +197,9 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   private detenerObservadorMapa?: () => void;
 
   loteSeleccionadoGis: ElementoGis | null = null;
+  private coordenadaUltimoClic: Coordinate | null = null;
+  // Cliente elegido en la lista de un lote: se muestra sin mover el mapa ni cambiar el lote marcado.
+  private eleccionEnLote: { lote: ElementoGis | null; ficha: ElementoGis } | null = null;
   pestanaActivaPopup: 'cliente' | 'lote' = 'cliente';
   tipoPopup: TipoPopup = "lectura";
   featureSeleccionado: Feature | null = null;
@@ -280,7 +284,10 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   private cargarSucursales(): void {
     this.sucursalesService.obtener_x_estareg().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (sucursales) => {
-        this.listaSucursales = sucursales || [];
+        // En otra ciudad (Requena) la lista de sucursales del usuario es la de la ciudad principal:
+        // se trabaja con la sucursal de esa ciudad en su propia base comercial.
+        const otraCiudad = this.gis.otraCiudadActiva;
+        this.listaSucursales = otraCiudad ? [otraCiudad.sucursal] : sucursales || [];
         this.selectedSucursal = this.listaSucursales[0] ?? null;
         this.sucursalesListas = true;
         this.cargarDatosIniciales();
@@ -321,11 +328,18 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       avisar: (detalle) => this.avisar('info', 'Aviso', detalle),
       alConsultarElemento: (elementos) => {
         const elementoLote = elementos.find((e) => e.rol === "lotes");
-        const codigoDeFicha = this.codigoClienteDeFicha(elementos);
+        const fichas = this.codigosClienteDeFichas(elementos);
+        if (fichas.length > 1 && this.coordenadaUltimoClic) {
+          // Varios clientes en el mismo lote: se elige cuál abrir.
+          void this.elegirClienteDelLote(fichas, this.coordenadaUltimoClic, elementoLote ?? null);
+          return;
+        }
+        const codigoDeFicha = fichas[0]?.codigo ?? null;
+        if (!codigoDeFicha) this.avisarFichasSinCliente(elementos);
         if (codigoDeFicha) {
           // Se conservan las capas que el usuario tenía encendidas: solo hizo clic en una ficha.
           const capasEncendidas = this.commercialLayers.filter((capa) => capa.active).map((capa) => capa.id);
-          this.buscarClientePorCodigo(codigoDeFicha, [...CAPAS_DE_BUSQUEDA, ...capasEncendidas]);
+          this.buscarClientePorCodigo(codigoDeFicha, [...CAPAS_DE_BUSQUEDA, ...capasEncendidas], this.avisoFichaSinCliente(codigoDeFicha));
           this.loteSeleccionadoGis = elementoLote ?? null;
           this.pestanaActivaPopup = "cliente";
         } else if (elementoLote) {
@@ -776,14 +790,15 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   }
 
   private initClick(): void {
-    this.map?.on("singleclick", (evt) => {
+    this.map?.on("singleclick", async (evt) => {
       if (this.modoDeteccionOsm) {
         this.ejecutarDeteccionDirectaEnPunto(evt.coordinate, this.radioDeteccionSeleccionado);
         return;
       }
       if (estaUsandoHerramientas(this.map!)) return;
 
-      const encontrado = elementoEnPixel(
+      this.coordenadaUltimoClic = evt.coordinate;
+      const encontrado = await elegirElementoEnPixel(
         this.map!,
         evt.pixel,
         (capa) =>
@@ -793,6 +808,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
           (!capa.get(MARCA_CAPA_RESALTADO) || capa.get("esCapaPredioBuscado")),
         6,
       );
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (encontrado === null) return;
       const feature = encontrado?.elemento;
       const clickedLayer = encontrado?.capa ?? null;
 
@@ -962,9 +979,10 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   /** Antes de cada búsqueda: sin ficha abierta, sin lote marcado y con las capas necesarias activas (sin apagar las que ya eligió el usuario). */
   private prepararNuevaBusqueda(capasVisibles: string[] = CAPAS_DE_BUSQUEDA): void {
     this.buscadorEstabaAbierto = false;
-    this.cerrarPopup();
+    // Al pasar de un cliente a otro del mismo lote el recuadro no se cierra: solo cambia su contenido (sin saltos).
+    if (!this.eleccionEnLote) this.cerrarPopup();
     this.controladorGis?.cerrarPopupGis();
-    this.controladorGis?.quitarPredio();
+    if (!this.eleccionEnLote) this.controladorGis?.quitarPredio();
     this.controladorGis?.quitarCalle();
     capasVisibles.forEach((id) => this.activarCapaPorId(id));
   }
@@ -972,12 +990,26 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   private ubicarCliente(registro: RegistroLectura): void {
     const codigo = this.codigoDe(registro);
     this.searchSuministro = codigo;
+    const eleccionEnLote = this.eleccionEnLote;
+    this.eleccionEnLote = null;
     const punto = this.buscarPuntoPorCodigo(this.lecturasLayer, codigo);
     if (punto) {
+      // El círculo del cliente queda pintado como elegido.
       this.seleccionarFeature(punto, "lectura");
-      this.acercarAPunto(punto);
+      if (!eleccionEnLote) this.acercarAPunto(punto);
     } else {
       this.mostrarPopupSinPunto(registro);
+    }
+    if (eleccionEnLote) {
+      // Elegido en la lista del lote: el mapa no se mueve y el lote marcado es el que el usuario clicó.
+      const sinMedidorDelLote = this.esClienteSinMedidor(registro);
+      if (eleccionEnLote.lote?.geometria) {
+        this.controladorGis?.marcarLoteSinMover(eleccionEnLote.lote.geometria, codigo, sinMedidorDelLote);
+      }
+      if (!punto) this.controladorGis?.resaltarElementoGis(eleccionEnLote.ficha);
+      this.loteSeleccionadoGis = eleccionEnLote.lote;
+      this.pestanaActivaPopup = "cliente";
+      return;
     }
     const geometriaPunto = punto?.getGeometry();
     const coordenada = geometriaPunto instanceof Point
@@ -1359,6 +1391,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     capasVisibles: string[] = CAPAS_DE_BUSQUEDA,
     filtrarResultados?: (clientes: RegistroLectura[]) => RegistroLectura[],
     alCargar?: (todosLosClientes: RegistroLectura[]) => void,
+    tituloSinResultados = "Sin resultados",
   ): void {
     this.prepararNuevaBusqueda(capasVisibles);
     this.resultadosTab = [];
@@ -1371,7 +1404,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
         this.resultadosTab = filtrados;
         alCargar?.(clientes);
         if (filtrados.length === 0) {
-          this.avisar("warn", "Sin resultados", mensajeSinResultados);
+          this.eleccionEnLote = null;
+          this.avisar("warn", tituloSinResultados, mensajeSinResultados);
         } else if (filtrados.length === 1) {
           this.elegirResultado(filtrados[0]);
         }
@@ -1815,7 +1849,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   }
 
   private avisar(severity: "success" | "info" | "warn" | "error", summary: string, detail: string): void {
-    this.messageService.add({ severity, summary, detail });
+    // Un aviso largo (por qué una ficha no tiene cliente) necesita tiempo para leerse.
+    this.messageService.add({ severity, summary, detail, life: Math.max(4000, detail.length * 60) });
   }
 
   private limpiarURL(): void {
@@ -1851,29 +1886,127 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
   }
 
   /** Código de cliente de la ficha de predio de GeoServer que quedó bajo el clic; sin ficha o sin código, null. */
-  private codigoClienteDeFicha(elementos: ElementoGis[]): string | null {
-    if (!this.usuariosWmsLayer) return null;
-    const { campoCliente, atributos } = this.gis.consultaCapa("centroideFicha");
+  /** Códigos de cliente de las fichas de predio que quedaron bajo el clic (todas las del lote), sin repetir. */
+  private codigosClienteDeFichas(elementos: ElementoGis[]): { codigo: string; elemento: ElementoGis }[] {
+    if (!this.usuariosWmsLayer) return [];
+    const { campoCliente, atributos, campoCiudad } = this.gis.consultaCapa("centroideFicha");
     const etiqueta = campoCliente ? atributos?.[campoCliente] : undefined;
-    if (!etiqueta) return null;
+    if (!etiqueta) return [];
+    const etiquetaCiudad = campoCiudad ? atributos?.[campoCiudad] : undefined;
+    const fichas: { codigo: string; elemento: ElementoGis }[] = [];
     for (const elemento of elementos) {
       if (elemento.rol !== "centroideFicha") continue;
+      if (etiquetaCiudad && !this.esDeLaCiudadDeTrabajo(elemento, etiquetaCiudad)) continue;
       const codigo = (elemento.atributos.find((atributo) => atributo.etiqueta === etiqueta)?.valor ?? "").trim();
-      if (/^\d+$/.test(codigo) && Number(codigo) > 0) return codigo;
+      if (/^\d+$/.test(codigo) && Number(codigo) > 0 && !fichas.some((ficha) => ficha.codigo === codigo)) {
+        fichas.push({ codigo, elemento });
+      }
     }
-    return null;
+    return fichas;
   }
 
-  buscarClientePorCodigo(codigo: string, capasVisibles: string[] = CAPAS_DE_BUSQUEDA): void {
+  /**
+   * Hay fichas catastrales bajo el clic pero ninguna lleva a un cliente: se explica por qué, para que el usuario
+   * sepa que ve solo datos de catastro y no piense que el cliente no existe.
+   */
+  private avisarFichasSinCliente(elementos: ElementoGis[]): void {
+    const fichas = elementos.filter((elemento) => elemento.rol === "centroideFicha");
+    if (fichas.length === 0) return;
+    const { campoCiudad, atributos } = this.gis.consultaCapa("centroideFicha");
+    const etiquetaCiudad = campoCiudad ? atributos?.[campoCiudad] : undefined;
+    const deOtraCiudad = etiquetaCiudad
+      ? fichas.find((ficha) => !this.esDeLaCiudadDeTrabajo(ficha, etiquetaCiudad))
+      : undefined;
+    if (deOtraCiudad) {
+      const ciudad = deOtraCiudad.atributos.find((atributo) => atributo.etiqueta === etiquetaCiudad)?.valor ?? "otra ciudad";
+      const otra = this.gis.otrasCiudades.find((item) => item.ciudad === String(ciudad).trim().toUpperCase());
+      this.avisar(
+        "info",
+        `Ficha de ${ciudad}`,
+        otra
+          ? `Esta ficha es de ${ciudad}, que tiene su propia base comercial. Para ver su cliente entre por la tarjeta ${otra.sistema}.`
+          : `Esta ficha es de ${ciudad}. Para ver su cliente entre por la tarjeta Vektors.`,
+      );
+      return;
+    }
+    this.avisar(
+      "info",
+      "Ficha sin suministro",
+      "Esta ficha catastral no tiene número de suministro (predio factible, sin conexión o por asignar). Se muestran solo sus datos de catastro.",
+    );
+  }
+
+  private elegirClienteDelLote(
+    fichas: { codigo: string; elemento: ElementoGis }[],
+    coordenada: Coordinate,
+    elementoLote: ElementoGis | null,
+  ): void {
+    const detalleDe = (elemento: ElementoGis) =>
+      elemento.atributos
+        .filter((atributo) => /v[ií]a|municipal|estado|condici/i.test(atributo.etiqueta))
+        .map((atributo) => atributo.valor)
+        .slice(0, 3)
+        .join(" · ");
+    this.loteSeleccionadoGis = elementoLote;
+    const distancia = (ficha: { elemento: ElementoGis }) => {
+      const punto = ficha.elemento.geometria?.getClosestPoint(coordenada);
+      return punto ? (punto[0] - coordenada[0]) ** 2 + (punto[1] - coordenada[1]) ** 2 : Infinity;
+    };
+    const ordenadas = [...fichas].sort((una, otra) => distancia(una) - distancia(otra));
+    mostrarListaEnMapa(
+      this.map!,
+      coordenada,
+      `${ordenadas.length} clientes en este lote`,
+      ordenadas.map((ficha) => ({ principal: `Suministro ${ficha.codigo}`, detalle: detalleDe(ficha.elemento), valor: ficha })),
+      (ficha) => {
+        this.eleccionEnLote = { lote: elementoLote, ficha: ficha.elemento };
+        const capasEncendidas = this.commercialLayers.filter((capa) => capa.active).map((capa) => capa.id);
+        this.buscarClientePorCodigo(ficha.codigo, [...CAPAS_DE_BUSQUEDA, ...capasEncendidas], this.avisoFichaSinCliente(ficha.codigo));
+      },
+      undefined,
+      0,
+    );
+  }
+
+  /**
+   * La ficha es de la ciudad en que se trabaja (la base comercial del sistema elegido): en la otra ciudad,
+   * o en la principal si se entró por la otra, su código de cliente sería de otro cliente.
+   */
+  private esDeLaCiudadDeTrabajo(elemento: ElementoGis, etiquetaCiudad: string): boolean {
+    const ciudad = String(elemento.atributos.find((atributo) => atributo.etiqueta === etiquetaCiudad)?.valor ?? '')
+      .trim().toUpperCase();
+    const otraCiudad = this.gis.otraCiudadActiva;
+    if (otraCiudad) return ciudad === otraCiudad.ciudad;
+    return !this.gis.otrasCiudades.some((otra) => otra.ciudad === ciudad);
+  }
+
+  buscarClientePorCodigo(
+    codigo: string,
+    capasVisibles: string[] = CAPAS_DE_BUSQUEDA,
+    sinResultados?: { titulo: string; mensaje: string },
+  ): void {
     const cod = String(codigo || "").trim();
     if (!cod) return;
     this.searchSuministro = cod;
     this.buscarClientes(
       { codcliente: cod },
       `Buscando suministro ${cod}...`,
-      `No se encontró el suministro ${cod} en el sistema.`,
+      sinResultados?.mensaje ?? `No se encontró el suministro ${cod} en el sistema.`,
       capasVisibles,
+      undefined,
+      undefined,
+      sinResultados?.titulo,
     );
+  }
+
+  /** Aviso cuando el suministro de una ficha catastral no existe en el sistema comercial: el dato a corregir está en la ficha. */
+  private avisoFichaSinCliente(codigo: string): { titulo: string; mensaje: string } {
+    return {
+      titulo: "Ficha sin cliente en el comercial",
+      mensaje:
+        `La ficha catastral tiene el suministro ${codigo}, pero ese número no existe en el sistema comercial. ` +
+        "Lo que se muestra son solo los datos y fotos de la ficha de catastro. Pida a catastro que revise el suministro de la ficha.",
+    };
   }
 
 }
