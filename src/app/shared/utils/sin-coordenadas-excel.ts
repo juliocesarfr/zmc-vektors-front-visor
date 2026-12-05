@@ -8,7 +8,12 @@ import { ColumnaListado, FilaListado, descargarListadoExcel } from "./listado-ex
 const COLUMNAS_IDENTIFICACION: ColumnaListado[] = [
   { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
   { campo: "codsuc", titulo: "Sucursal", anchoExcel: 12 },
+  { campo: "motivoSinUbicacion", titulo: "Motivo", anchoExcel: 48 },
 ];
+
+// La coordenada de un cliente sale de su ficha catastral en el GIS (por su suministro): sin ella no hay punto.
+const MOTIVO_SIN_UBICACION =
+  "Sin ficha catastral en el GIS con este suministro: revisar el número en la ficha de catastro o levantarla";
 
 export interface ReporteSinCoordenadas {
   titulo: string;
@@ -46,7 +51,10 @@ export async function descargarExcelSinCoordenadas(
       ...COLUMNAS_IDENTIFICACION,
       ...reporte.columnas.filter((columna) => !camposIdentificacion.has(columna.campo)),
     ],
-    filas: sinCoordenadas.map((registro) => reporte.aFila?.(registro) ?? { ...registro }),
+    filas: sinCoordenadas.map((registro) => ({
+      ...(reporte.aFila?.(registro) ?? { ...registro }),
+      motivoSinUbicacion: MOTIVO_SIN_UBICACION,
+    })),
   });
   return sinCoordenadas.length;
 }

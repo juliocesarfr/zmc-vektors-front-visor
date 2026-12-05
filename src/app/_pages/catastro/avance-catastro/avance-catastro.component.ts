@@ -53,6 +53,7 @@ import { MapEstilosFactory, RADIOS_LECTURA } from "../../../shared/mapa/mapa-est
 import { estaUsandoHerramientas } from "../../../shared/mapa/herramientas-medicion";
 import { MARCA_CAPA_RESALTADO } from "../../../shared/mapa/interaccion-gis";
 import { elementoPropioEn } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 import { ControladorMapaGis } from "../../../shared/mapa/controlador-mapa-gis";
 import { PanelesMapaGisComponent } from "../../../shared/components/paneles-mapa-gis/paneles-mapa-gis.component";
 import {
@@ -727,14 +728,12 @@ export class AvanceCatastroComponent implements OnInit, AfterViewInit, OnDestroy
       },
     });
 
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const punto = elementoPropioEn(
-        this.map,
-        evento.pixel,
-        TOLERANCIA_CLIC_PX,
-        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO),
-      );
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map, evento.pixel, (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO), TOLERANCIA_CLIC_PX);
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const punto = elegidoEnPunto?.elemento;
       if (punto) {
         this.seleccionarFeature(punto);
       } else {

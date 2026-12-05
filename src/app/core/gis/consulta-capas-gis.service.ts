@@ -8,6 +8,7 @@ import type View from "ol/View";
 import type TileLayer from "ol/layer/Tile";
 import type TileWMS from "ol/source/TileWMS";
 import type Geometry from "ol/geom/Geometry";
+import type SimpleGeometry from "ol/geom/SimpleGeometry";
 import type { Coordinate } from "ol/coordinate";
 import type { Extent } from "ol/extent";
 import type { ProjectionLike } from "ol/proj";
@@ -89,6 +90,8 @@ interface RespuestaGeoServer {
 }
 
 const MAXIMO_ELEMENTOS = 10;
+// Puntos que se traen de cada capa dentro de un lote clicado (un lote con muchos departamentos o conexiones).
+const MAXIMO_PUNTOS_EN_LOTE = 50;
 // Fichas que se revisan por suministro para elegir la más reciente.
 const FICHAS_POR_CLIENTE = 20;
 
@@ -226,8 +229,12 @@ export class ConsultaCapasGisService {
             this.aElementoGis(elemento, rolPorNombre, proyeccionDatos, vista.getProjection()),
           )
           .filter((elemento) => this.contieneSiEsPoligono(elemento, coordenada));
-        return this.titulosUnicos(this.ordenarPorCercania(elementos, coordenada));
+        return this.ordenarPorCercania(elementos, coordenada);
       }),
+      switchMap((elementos) =>
+        this.agregarPuntosDelLote(elementos, nombres, filtros, rolPorNombre, vista.getProjection()),
+      ),
+      map((elementos) => this.titulosUnicos(elementos)),
       catchError((error) => {
         console.warn("[GIS] No se pudo consultar GetFeatureInfo.", error);
         return of([]);
@@ -547,6 +554,85 @@ export class ConsultaCapasGisService {
       if (Number.isFinite(valor)) return valor;
     }
     return 0;
+  }
+
+  /**
+   * Si el clic cayó en un lote, agrega los puntos de las capas visibles (fichas, conexiones, usuarios) que están
+   * dentro de ese lote: con la tolerancia del clic solo llegaba el punto más cercano y los demás del lote no se veían.
+   */
+  private agregarPuntosDelLote(
+    elementos: ElementoGis[],
+    nombres: string[],
+    filtros: string[],
+    rolPorNombre: Map<string, CapaGisId>,
+    proyeccionMapa: ProjectionLike,
+  ): Observable<ElementoGis[]> {
+    const lote = elementos.find(
+      (elemento) => elemento.rol === "lotes" && PRIORIDAD_GEOMETRIA[elemento.geometria?.getType() ?? ""] === PRIORIDAD_POLIGONO,
+    );
+    const nombreLotes = this.sinWorkspace(this.gis.capa("lotes") ?? "");
+    const capasDePuntos = nombres
+      .map((nombre, posicion) => ({ nombre, filtro: filtros[posicion] }))
+      .filter(({ nombre }) => this.sinWorkspace(nombre) !== nombreLotes);
+    if (!lote?.geometria || capasDePuntos.length === 0) return of(elementos);
+
+    const geometriaLote = lote.geometria;
+    const codigoProyeccion = obtenerProyeccion(proyeccionMapa)?.getCode() ?? String(proyeccionMapa);
+    const [minimoX, minimoY, maximoX, maximoY] = geometriaLote.getExtent();
+    const campoGeometria = this.gis.otraCiudadActiva?.zonaTrabajo.campoGeometria ?? this.gis.config.zonaTrabajo?.campoGeometria;
+
+    const pedidos = capasDePuntos.map(({ nombre, filtro }) => {
+      const parametros = new URLSearchParams({
+        service: "WFS",
+        version: "1.0.0",
+        request: "GetFeature",
+        typeName: nombre,
+        outputFormat: "application/json",
+        srsName: codigoProyeccion,
+        maxFeatures: String(MAXIMO_PUNTOS_EN_LOTE),
+      });
+      const caja = `${minimoX},${minimoY},${maximoX},${maximoY}`;
+      // WFS no acepta bbox y CQL_FILTER juntos: con el filtro de la capa, el recuadro del lote va dentro del CQL.
+      if (filtro !== SIN_FILTRO_CQL && campoGeometria) {
+        parametros.set("CQL_FILTER", `BBOX(${campoGeometria},${caja},'${codigoProyeccion}') AND (${filtro})`);
+      } else {
+        parametros.set("bbox", `${caja},${codigoProyeccion}`);
+      }
+      return this.http.get<RespuestaGeoServer>(`${this.gis.urlWfs()}?${parametros}`).pipe(
+        catchError(() => of<RespuestaGeoServer>({})),
+      );
+    });
+
+    return forkJoin(pedidos).pipe(
+      map((respuestas) => {
+        const ya = new Set(elementos.map((elemento) => this.claveElemento(elemento)));
+        const nuevos: ElementoGis[] = [];
+        for (const respuesta of respuestas) {
+          const proyeccionDatos = respuesta.crs?.properties?.name;
+          for (const elemento of respuesta.features ?? []) {
+            const elementoGis = this.aElementoGis(elemento, rolPorNombre, proyeccionDatos, proyeccionMapa);
+            const geometria = elementoGis.geometria;
+            if (!geometria || PRIORIDAD_GEOMETRIA[geometria.getType()] !== 0) continue;
+            const punto = (geometria as SimpleGeometry).getFirstCoordinate();
+            if (!geometriaLote.intersectsCoordinate(punto)) continue;
+            const clave = this.claveElemento(elementoGis);
+            if (ya.has(clave)) continue;
+            ya.add(clave);
+            nuevos.push(elementoGis);
+          }
+        }
+        // Los puntos primero (como en el clic), luego el lote.
+        const puntos = elementos.filter((elemento) => elemento !== lote);
+        return [...puntos, ...nuevos, lote];
+      }),
+      catchError(() => of(elementos)),
+    );
+  }
+
+  // Mismo elemento si es de la misma capa y está en el mismo lugar (a centímetros).
+  private claveElemento(elemento: ElementoGis): string {
+    const coordenada = elemento.geometria ? elemento.geometria.getClosestPoint([0, 0]) : [];
+    return `${elemento.rol}|${elemento.titulo}|${coordenada.map((valor) => valor.toFixed(7)).join(",")}`;
   }
 
   // La tolerancia sirve para atinarle a un punto o a una línea; en un polígono traería al lote vecino.

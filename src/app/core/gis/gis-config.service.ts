@@ -6,6 +6,7 @@ import { ConsulGenericService } from "@host/_servicios/consultaGeneral/consul-ge
 import {
   CapaGisId,
   CapasTecnicasGis,
+  CiudadGis,
   ConsultaCapaGis,
   FiltroCapaGis,
   OrtofotoGis,
@@ -109,6 +110,8 @@ export class GisConfigService {
   }
 
   get vista(): GisVistaConfig {
+    const otraCiudad = this.otraCiudadActiva;
+    if (otraCiudad) return otraCiudad.vista;
     if (this.actual.vista) return this.actual.vista;
     if (this.centroEmpresa) {
       return { centro: this.centroEmpresa, zoom: ZOOM_POR_DEFECTO };
@@ -118,6 +121,22 @@ export class GisConfigService {
 
   get ortofotos(): OrtofotoGis[] {
     return this.actual.ortofotos ?? [];
+  }
+
+  /** Título de la EPS, o el de la otra ciudad si se entró por su sistema. */
+  get descripcion(): string {
+    return this.otraCiudadActiva?.descripcion ?? this.actual.descripcion;
+  }
+
+  get otrasCiudades(): CiudadGis[] {
+    return this.actual.otrasCiudades ?? [];
+  }
+
+  /** Otra ciudad elegida al entrar (por el nombre del sistema de la tarjeta); null si se trabaja en la principal. */
+  get otraCiudadActiva(): CiudadGis | null {
+    const sistema = (sessionStorage.getItem("sistemaElegido") ?? "").trim().toUpperCase();
+    if (!sistema) return null;
+    return this.otrasCiudades.find((ciudad) => ciudad.sistema === sistema) ?? null;
   }
 
   /** Símbolo que declara la EPS para una capa en el panel; sin él, el panel usa el de siempre para ese rol. */
@@ -159,18 +178,19 @@ export class GisConfigService {
   }
 
   private conZonaTrabajo(cqlFilter?: string): string | undefined {
-    const zona = this.actual.zonaTrabajo;
+    const zona = this.otraCiudadActiva?.zonaTrabajo ?? this.actual.zonaTrabajo;
     if (!zona) return cqlFilter;
     const filtroZona = `BBOX(${zona.campoGeometria},${zona.extensionUtm.join(",")},'${this.proyeccionUtm}')`;
     return cqlFilter ? `(${cqlFilter}) AND ${filtroZona}` : filtroZona;
   }
 
+  /** Las de la EPS más las propias de la otra ciudad con que se entró (por ejemplo, la red de agua de Requena). */
   get capasTecnicasDeclaradas(): CapasTecnicasGis {
-    return this.actual.capasTecnicas ?? {};
+    return { ...(this.actual.capasTecnicas ?? {}), ...(this.otraCiudadActiva?.capasTecnicas ?? {}) };
   }
 
   private nombreDeclarado(id: CapaGisId): string | undefined {
-    return this.actual.capas[id] ?? this.actual.capasTecnicas?.[id];
+    return this.actual.capas[id] ?? this.capasTecnicasDeclaradas[id];
   }
 
   sldCapa(id: CapaGisId): string | undefined {

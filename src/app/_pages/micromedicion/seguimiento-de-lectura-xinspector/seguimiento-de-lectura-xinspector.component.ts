@@ -91,6 +91,7 @@ import { DetalleTomaLecturaInspector } from "@host/_models/vektors/DetalleTomaLe
 
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const COLUMNAS_TABLA_SEGUIMIENTO: ColumnaListado[] = [
   { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
   { campo: "propietario", titulo: "Titular", anchoExcel: 35 },
@@ -865,13 +866,14 @@ export class SeguimientoDeLecturaXinspectorComponent
   }
 
   private initClick(): void {
-    this.map.on("singleclick", (evt) => {
+    this.map.on("singleclick", async (evt) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = elementoEnPixel(
-        this.map,
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
         evt.pixel,
-        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO),
-      )?.elemento;
+        (capa) => !capa.get("isDrawLayer") && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarFeature(feature);

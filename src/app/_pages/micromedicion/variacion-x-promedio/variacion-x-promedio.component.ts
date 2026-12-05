@@ -85,6 +85,7 @@ import {
 
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
+import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
 const TODOS = "ALL";
 
 const COLUMNAS_VARIACION: ColumnaListado[] = [
@@ -585,13 +586,14 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
       },
     });
 
-    this.map.on("singleclick", (evento) => {
+    this.map.on("singleclick", async (evento) => {
       if (estaUsandoHerramientas(this.map)) return;
-      const feature = elementoEnPixel(
-        this.map,
+      const elegidoEnPunto = await elegirElementoEnPixel(this.map,
         evento.pixel,
-        (capa) => capa === this.clientesLayer && !capa.get(MARCA_CAPA_RESALTADO),
-      )?.elemento;
+        (capa) => capa === this.clientesLayer && !capa.get(MARCA_CAPA_RESALTADO));
+      // Varios puntos encimados (clientes de un mismo lote) y se cerró la lista sin elegir: no se hace nada.
+      if (elegidoEnPunto === null) return;
+      const feature = elegidoEnPunto?.elemento;
 
       if (feature) {
         this.seleccionarCliente(feature);

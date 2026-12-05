@@ -125,6 +125,11 @@ export interface GisEpsConfig {
   /** Rol -> estilo propio; sin entrada se usa el estilo publicado en GeoServer. */
   estilosCapas?: Record<string, EstiloCapaGis>;
   ortofotos?: OrtofotoGis[];
+  /**
+   * Otras ciudades que atiende este servidor con las mismas capas pero con su propia base comercial (Requena en
+   * Iquitos). Se entra a cada una por su propio sistema (tarjeta); con él, el mapa abre y busca en esa ciudad.
+   */
+  otrasCiudades?: CiudadGis[];
   /** Rol -> qué se muestra al hacer clic sobre un elemento de esa capa. */
   consultaCapas?: Record<string, ConsultaCapaGis>;
   /** Rol -> columnas por las que se puede filtrar la capa desde el panel de capas, en el orden en que se muestran. */
@@ -139,6 +144,24 @@ export interface GisEpsConfig {
    * al hacer clic en una ficha se abre el cliente del sistema comercial (por `campoCliente` de `centroideFicha`).
    */
   usuariosDesdeFichasGeoserver?: boolean;
+}
+
+export interface CiudadGis {
+  /** Nombre de la ciudad tal como viene en la columna `campoCiudad` de las fichas (por ejemplo "REQUENA"). */
+  ciudad: string;
+  /** Nombre del sistema (tarjeta) con que se entra a esta ciudad, en mayúsculas (por ejemplo "VEKTORS REQUENA"). */
+  sistema: string;
+  /** Título que reemplaza a `descripcion` de la EPS (por ejemplo "EPS Sedaloreto - Requena"). */
+  descripcion: string;
+  vista: GisVistaConfig;
+  /** Sucursal de esta ciudad en su base comercial: con ella se buscan sus clientes. */
+  sucursal: { codsuc: string; nombre: string };
+  /** Sede operacional de esta ciudad en su base comercial: con ella se piden sus CAR. */
+  sede: { codsede: string; nombre: string };
+  /** Capas técnicas que solo tiene esta ciudad: se ven únicamente al entrar por su sistema. */
+  capasTecnicas?: CapasTecnicasGis;
+  /** Reemplaza a `zonaTrabajo` de la EPS mientras se trabaja en esta ciudad. */
+  zonaTrabajo: ZonaTrabajoGis;
 }
 
 export interface ZonaTrabajoGis {
@@ -173,4 +196,9 @@ export interface ConsultaCapaGis {
    * predio, su número no coincide: entonces se busca por el cliente.
    */
   fichaEmpiezaConCliente?: boolean;
+  /**
+   * Columna con la ciudad de la ficha cuando la capa junta ciudades con distinta base comercial: la ficha solo abre el
+   * cliente si es de la ciudad en que se está trabajando (sus códigos de cliente se repiten). Debe estar en `atributos`.
+   */
+  campoCiudad?: string;
 }

@@ -1,4 +1,5 @@
 import {
+  ConsultaCapaGis,
   GisEpsConfig,
   GisProyeccionesConfig,
   GisVistaConfig,
@@ -66,6 +67,77 @@ const EPS_004_YURIMAGUAS: GisEpsConfig = {
   },
 };
 
+// Las fichas de catastro de Iquitos y de Requena tienen las mismas columnas y se publican juntas
+// (vistas tb_ficha_*_loreto2026 de gis_iquitos_db, con la columna `ciudad`).
+const CONSULTA_FICHA_PREDIO_LORETO: ConsultaCapaGis = {
+  campoTitulo: "suministro",
+  campoCliente: "suministro",
+  // Cada ciudad tiene su base comercial y los suministros se repiten: la ficha solo abre el cliente
+  // si es de la ciudad del sistema con que se entró (Vektors = Iquitos, VEKTORS REQUENA = Requena).
+  campoCiudad: "ciudad",
+  atributos: {
+    ciudad: "Ciudad",
+    nomb_localidad: "Localidad",
+    suministro: "Suministro",
+    cod_sector: "Sector",
+    cod_mzna: "Manzana",
+    cod_lote: "Lote",
+    nombre_via: "Vía",
+    nombre_urb: "Urbanización",
+    num_munic: "Nro. municipal",
+    ruta_lectura: "Ruta de lectura",
+    ruta_reparto: "Ruta de reparto",
+    estado_predio: "Estado del predio",
+    condicion: "Condición",
+    servicio: "Servicio",
+    cat_tarifa_1: "Categoría",
+  },
+  // Enlaces públicos a las fotos del levantamiento catastral.
+  fotos: {
+    fotografia_01_fachada_predio: "Fachada del predio",
+    fotografia_05_panoramico: "Vista panorámica",
+  },
+  campoFicha: "ficha_numero",
+  campoFecha: "fecha",
+};
+
+const CONSULTA_FICHA_AGUA_LORETO: ConsultaCapaGis = {
+  campoTitulo: "ficha_numero",
+  campoFicha: "ficha_numero",
+  campoFecha: "fecha",
+  fichaEmpiezaConCliente: true,
+  fotos: {
+    "fotografía_2_tapa_de_agua": "Tapa de la caja de agua",
+    fotografia_3_medidor: "Medidor",
+  },
+  atributos: {
+    condicion: "Condición",
+    "ubicación_caja_agua": "Ubicación",
+    "estado_conexión_agua": "Estado",
+    "diámetro_conexión_agua_potable": "Diámetro",
+    medidor: "Medidor",
+    "número_medidor": "Nro. medidor",
+    estado_medidor: "Estado del medidor",
+    marca_medidor: "Marca del medidor",
+  },
+};
+
+const CONSULTA_FICHA_ALCANTARILLADO_LORETO: ConsultaCapaGis = {
+  campoTitulo: "ficha_numero",
+  campoFicha: "ficha_numero",
+  campoFecha: "fecha",
+  fichaEmpiezaConCliente: true,
+  fotos: {
+    "fotografía_4_tapa_de_desagüe": "Tapa de la caja de desagüe",
+  },
+  atributos: {
+    "condición": "Condición",
+    "ubicación_caja_desague": "Ubicación",
+    "estado_conexión_desague": "Estado",
+    "diametro_conexión_desague": "Diámetro",
+  },
+};
+
 const EPS_004_IQUITOS: GisEpsConfig = {
   ccodeps: "004",
   descripcion: "EPS Sedaloreto - Iquitos",
@@ -73,20 +145,36 @@ const EPS_004_IQUITOS: GisEpsConfig = {
     baseUrl: "http://143.105.156.90:8080/geoserver",
     workspace: "IQUITOS",
   },
-  // Capas publicadas directamente desde las tablas de catastro de Iquitos (2026); no hay capa de calles ni de rutas.
+  // Capas publicadas desde las tablas de catastro 2026. Las fichas juntan Iquitos y Requena (mismas capas para las
+  // dos ciudades); lotes, manzanas y sectores ya traían las dos. No hay capa de calles ni de rutas.
   // La ficha predio trae nombre, DNI, celular y correo: la consulta solo muestra campos sin datos personales.
   capas: {
     lotes: "tb_lotes_iquitos2026",
     sectoresComerciales: "tb_sectores_iquitos2026",
     manzanas: "tb_manzanas_iquitos2026",
-    usuarios: "tb_ficha_predio_iquitos2026",
-    centroideFicha: "tb_ficha_predio_iquitos2026",
-    fichaAgua: "tb_ficha_agua_iquitos2026",
-    fichaAlcantarillado: "tb_ficha_alcantarillado_iquitos2026",
+    usuarios: "tb_ficha_predio_loreto2026",
+    centroideFicha: "tb_ficha_predio_loreto2026",
+    fichaAgua: "tb_ficha_agua_loreto2026",
+    fichaAlcantarillado: "tb_ficha_alcantarillado_loreto2026",
   },
+  // Requena: se entra por la tarjeta «VEKTORS REQUENA», cuyo sistema apunta a su base comercial (siinco_rq).
+  otrasCiudades: [
+    {
+      ciudad: "REQUENA",
+      sistema: "VEKTORS REQUENA",
+      descripcion: "EPS Sedaloreto - Requena",
+      vista: { centro: [-73.848, -5.054], zoom: 16 },
+      sucursal: { codsuc: "003", nombre: "REQUENA" },
+      sede: { codsede: "003", nombre: "OFICINA REQUENA" },
+      // Solo Requena tiene red de agua levantada: se ve únicamente en VEKTORS REQUENA.
+      capasTecnicas: { tuberiasAgua: "tb_red_agua_requena" },
+      zonaTrabajo: { campoGeometria: "geom", extensionUtm: [600000, 9420000, 660000, 9470000] },
+    },
+  ],
   etiquetas: {
     fichaAgua: "Conexiones de Agua",
     fichaAlcantarillado: "Conexiones de Alcantarillado",
+    tuberiasAgua: "Red de Agua",
   },
   // Vuelo de dron de 2026 a 2,4 cm, convertido a GeoTIFF con teselas, JPEG y vistas reducidas (/opt/ortofotos/iquitos).
   ortofotos: [
@@ -104,68 +192,9 @@ const EPS_004_IQUITOS: GisEpsConfig = {
       campoCliente: "SUMINISTRO",
       atributos: { SUMINISTRO: "Suministro" },
     },
-    centroideFicha: {
-      campoTitulo: "suministro",
-      campoCliente: "suministro",
-      atributos: {
-        nomb_localidad: "Localidad",
-        suministro: "Suministro",
-        cod_sector: "Sector",
-        cod_mzna: "Manzana",
-        cod_lote: "Lote",
-        nombre_via: "Vía",
-        nombre_urb: "Urbanización",
-        num_munic: "Nro. municipal",
-        ruta_lectura: "Ruta de lectura",
-        ruta_reparto: "Ruta de reparto",
-        estado_predio: "Estado del predio",
-        condicion: "Condición",
-        servicio: "Servicio",
-        cat_tarifa_1: "Categoría",
-      },
-      // Enlaces públicos a las fotos del levantamiento catastral.
-      fotos: {
-        fotografia_01_fachada_predio: "Fachada del predio",
-        fotografia_05_panoramico: "Vista panorámica",
-      },
-      campoFicha: "ficha_numero",
-      campoFecha: "fecha",
-    },
-    fichaAgua: {
-      campoTitulo: "ficha_numero",
-      campoFicha: "ficha_numero",
-      campoFecha: "fecha",
-      fichaEmpiezaConCliente: true,
-      fotos: {
-        "fotografía_2_tapa_de_agua": "Tapa de la caja de agua",
-        fotografia_3_medidor: "Medidor",
-      },
-      atributos: {
-        condicion: "Condición",
-        "ubicación_caja_agua": "Ubicación",
-        "estado_conexión_agua": "Estado",
-        "diámetro_conexión_agua_potable": "Diámetro",
-        medidor: "Medidor",
-        "número_medidor": "Nro. medidor",
-        estado_medidor: "Estado del medidor",
-        marca_medidor: "Marca del medidor",
-      },
-    },
-    fichaAlcantarillado: {
-      campoTitulo: "ficha_numero",
-      campoFicha: "ficha_numero",
-      campoFecha: "fecha",
-      fichaEmpiezaConCliente: true,
-      fotos: {
-        "fotografía_4_tapa_de_desagüe": "Tapa de la caja de desagüe",
-      },
-      atributos: {
-        "condición": "Condición",
-        "ubicación_caja_desague": "Ubicación",
-        "estado_conexión_desague": "Estado",
-        "diametro_conexión_desague": "Diámetro",
-      },
-    },
+    centroideFicha: CONSULTA_FICHA_PREDIO_LORETO,
+    fichaAgua: CONSULTA_FICHA_AGUA_LORETO,
+    fichaAlcantarillado: CONSULTA_FICHA_ALCANTARILLADO_LORETO,
     sectoresComerciales: {
       campoTitulo: "Layer",
       atributos: { Layer: "Sector" },
