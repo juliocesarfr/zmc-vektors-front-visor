@@ -477,7 +477,7 @@ export class ControladorMapaGis {
     return this.descargarPdfDe(this.dibujoListado, filas);
   }
 
-  /** Imprime el formato ficha individual de un cliente (plano con ortofoto centrado en el predio + fotos y datos). */
+  /** Imprime el formato ficha individual de un cliente (plano centrado en el predio, tal como se ve el mapa, + fotos y datos). */
   async descargarPdfCliente(
     registro: Record<string, unknown>,
     coordenada?: Coordinate,
@@ -501,7 +501,7 @@ export class ControladorMapaGis {
   }
 
   /**
-   * Plano del área con ortofoto y todas las capas seleccionadas.
+   * Plano del área con el fondo y las capas que están encendidas en el mapa.
    * Si por distancia y contenido corresponde a un solo cliente, usa el formato de ficha individual.
    */
   private async descargarPdfDe(area: AreaDibujada, filas?: FilaListado[]): Promise<void> {
@@ -531,16 +531,10 @@ export class ControladorMapaGis {
         ? textoCampo(clienteUnico, ["codcliente", "nroSuministro", "suministro"], "")
         : "";
 
-      const capaCalles = this.opciones.gis.tieneCapa("calles")
-        ? this.opciones.capasComerciales().find((c) => c.rol === "calles")?.capa
-        : undefined;
       const proporcionCaptura = clienteUnico ? 140 / 146 : proporcionDelArea(area);
 
       const [imagen, fotos] = await Promise.all([
         capturarAreaMapa(this.map, area, proporcionCaptura, {
-          usarOrtofoto: true,
-          activarCalles: true,
-          capaCalles,
           escalaPuntos: 3.2,
         }),
         clienteUnico && codcliente
@@ -569,7 +563,7 @@ export class ControladorMapaGis {
 
       const proyeccion = this.map.getView().getProjection();
       const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
-      const capasSeleccionadas = this.obtenerCapasSeleccionadas(imagen.capaBaseUsada, Boolean(capaCalles));
+      const capasSeleccionadas = this.obtenerCapasSeleccionadas(imagen.capaBaseUsada);
       const { titulo: tituloLeyenda, items: leyenda } = this.construirLeyendaArea(filasListado);
 
       await descargarReporteArea({
@@ -643,10 +637,7 @@ export class ControladorMapaGis {
     return undefined;
   }
 
-  private obtenerCapasSeleccionadas(
-    capaBaseUsada?: string,
-    tieneCallesEps = false,
-  ): CapaActivaPdf[] {
+  private obtenerCapasSeleccionadas(capaBaseUsada?: string): CapaActivaPdf[] {
     const simbolosPorRol: Record<string, { color: string; forma: CapaActivaPdf["forma"] }> = {
       lotes: { color: "#94a3b8", forma: "area" },
       manzanas: { color: "#f59e0b", forma: "area" },
@@ -684,13 +675,6 @@ export class ControladorMapaGis {
         color: /ortofoto/i.test(capaBaseUsada) ? "#0ea5e9" : "#334155",
       });
     }
-
-    agregar({
-      nombre: tieneCallesEps ? this.opciones.gis.etiquetaCapa("calles") : "Calles (etiquetas)",
-      tipo: "comercial",
-      forma: "linea",
-      color: "#64748b",
-    });
 
     for (const { rol, capa } of this.opciones.capasComerciales()) {
       if (!capa.getVisible()) continue;

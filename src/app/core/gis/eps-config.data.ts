@@ -15,7 +15,7 @@ export const PROYECCIONES_POR_DEFECTO: GisProyeccionesConfig = {
 // al compilar el frontend que se sube al servidor de Iquitos se cambia esta constante a "IQUITOS".
 
 type SedeEps004 = 'YURIMAGUAS' | 'IQUITOS';
-const SEDE_004 = 'IQUITOS' as SedeEps004;
+const SEDE_004 = 'YURIMAGUAS' as SedeEps004;
 
 const EPS_004_YURIMAGUAS: GisEpsConfig = {
   ccodeps: '004',

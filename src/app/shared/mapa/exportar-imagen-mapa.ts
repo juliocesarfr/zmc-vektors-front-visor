@@ -4,11 +4,9 @@ import BaseVectorLayer from "ol/layer/BaseVector";
 import LayerGroup from "ol/layer/Group";
 import TileLayer from "ol/layer/Tile";
 import TileWMS from "ol/source/TileWMS";
-import XYZ from "ol/source/XYZ";
-import { createXYZ } from "ol/tilegrid";
 import type { FeatureLike } from "ol/Feature";
 import type Style from "ol/style/Style";
-import { getCenter, getHeight, getWidth, intersects, type Extent } from "ol/extent";
+import { getCenter, getHeight, getWidth, type Extent } from "ol/extent";
 import Circle from "ol/geom/Circle";
 import Polygon, { fromCircle } from "ol/geom/Polygon";
 import { getPointResolution } from "ol/proj";
@@ -24,7 +22,7 @@ export interface ImagenAreaMapa {
   extension: Extent;
   /** La misma imagen sin pasar a texto, para usarla en otro lienzo (la vista 3D). */
   lienzo: HTMLCanvasElement;
-  /** Etiqueta de la capa base que se usó al capturar (p. ej. "Ortofoto Iquitos" o "Satelital"). */
+  /** Fondo que estaba encendido al capturar (p. ej. "Ortofoto Iquitos 2026" o "Satelital"); sin él, mapa sin fondo. */
   capaBaseUsada?: string;
 }
 
@@ -33,18 +31,9 @@ export interface OpcionesCaptura {
   textoAviso?: string | null;
   /** Píxeles del lado mayor de la imagen. */
   ladoMayorPx?: number;
-  /** Activa temporalmente la ortofoto (o satelital si no cubre el área) para la captura impresa. */
-  usarOrtofoto?: boolean;
-  /** Enciende la capa de calles de la EPS o, si no tiene, una capa transparente de nombres de calles. */
-  activarCalles?: boolean;
-  /** Capa WMS de calles de la EPS (si existe) para encenderla temporalmente durante la captura. */
-  capaCalles?: BaseLayer;
   /** Factor de aumento temporal para puntos y etiquetas vectoriales (útil en PDF de alta resolución). */
   escalaPuntos?: number;
 }
-
-const URL_ETIQUETAS_CALLES =
-  "https://mt1.google.com/vt/lyrs=h&scale=2&x={x}&y={y}&z={z}";
 
 // Lado mayor de la imagen: el doble de lo que se ve en un monitor común, para que los rótulos se lean impresos.
 const LADO_MAYOR_POR_DEFECTO_PX = 2200;
@@ -70,18 +59,11 @@ export async function capturarAreaMapa(
   const {
     textoAviso = "Generando PDF…",
     ladoMayorPx = LADO_MAYOR_POR_DEFECTO_PX,
-    usarOrtofoto = false,
-    activarCalles = false,
-    capaCalles,
     escalaPuntos = 1,
   } = opciones;
   const capasDibujo = map.getAllLayers().filter((capa) => capa.get("isDrawLayer") && capa.getVisible());
   const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
   const extension = ajustarProporcion(contorno.getExtent(), proporcionAnchoAlto);
-  const fondo = usarOrtofoto
-    ? activarCapaOrtofoto(map, extension)
-    : { restaurar: () => undefined, capaBaseUsada: undefined };
-  const restaurarCalles = activarCalles ? activarCapaCalles(map, capaCalles) : () => undefined;
   const restaurarPuntos = escalaPuntos > 1 ? escalarPuntosVectoriales(map, escalaPuntos) : () => undefined;
 
   const tamanoImagen: [number, number] =
@@ -117,12 +99,10 @@ export async function capturarAreaMapa(
       metrosPorPixel: getPointResolution(vista.getProjection(), resolucion, getCenter(extension), "m"),
       extension,
       lienzo,
-      capaBaseUsada: fondo.capaBaseUsada,
+      capaBaseUsada: nombreFondoVisible(map),
     };
   } finally {
     restaurarPuntos();
-    restaurarCalles();
-    fondo.restaurar();
     capasDibujo.forEach((capa) => capa.setVisible(true));
     map.setSize(tamanoOriginal);
     vista.setRotation(rotacionOriginal);
@@ -183,121 +163,18 @@ function esperarDibujoCompleto(map: OlMap): Promise<void> {
   });
 }
 
-/**
- * Prende temporalmente la ortofoto publicada (priorizando "Ortofoto Iquitos" u otra ortofoto
- * que cubra `extension`; si la EPS no tiene ortofoto, usa la capa satelital) y devuelve la
- * función de restauración junto con el nombre de la capa base usada.
- */
-function activarCapaOrtofoto(
-  map: OlMap,
-  extension: Extent,
-): { restaurar: () => void; capaBaseUsada?: string } {
-  const esCapaOrtofoto = (capa: BaseLayer): boolean => {
-    if (capa.get("esOrtofoto")) return true;
-    const texto = [capa.get("etiquetaOrtofoto"), capa.get("idOrtofoto"), capa.get("title"), capa.get("name")]
-      .filter(Boolean)
-      .join(" ");
-    return /ortofoto/i.test(texto);
-  };
-
-  const capasBase: BaseLayer[] = [];
-  const recogerBases = (capa: BaseLayer): void => {
-    if (esCapaOrtofoto(capa) || capa.get("tipoFondo")) {
-      capasBase.push(capa);
-      return;
+function nombreFondoVisible(map: OlMap): string | undefined {
+  const nombres: Record<string, string> = { osm: "OSM", satelital: "Satelital" };
+  const buscar = (capas: BaseLayer[]): string | undefined => {
+    for (const capa of capas) {
+      if (!capa.getVisible()) continue;
+      if (capa.get("esOrtofoto")) return String(capa.get("etiquetaOrtofoto") ?? "Ortofoto");
+      const nombre = nombres[capa.get("tipoFondo")] ?? (capa instanceof LayerGroup ? buscar(capa.getLayers().getArray()) : undefined);
+      if (nombre) return nombre;
     }
-    if (capa instanceof LayerGroup) {
-      capa.getLayers().forEach((hija) => recogerBases(hija));
-    }
+    return undefined;
   };
-  map.getLayers().forEach((capa) => recogerBases(capa));
-  if (capasBase.length === 0) return { restaurar: () => undefined };
-
-  const estadoPrevio = capasBase.map((capa) => ({ capa, visible: capa.getVisible() }));
-  const ortofotos = capasBase.filter(esCapaOrtofoto);
-  const etiquetaDe = (capa: BaseLayer): string =>
-    String(capa.get("etiquetaOrtofoto") ?? capa.get("title") ?? capa.get("idOrtofoto") ?? "").trim();
-  const esIquitos = (capa: BaseLayer): boolean => /iquitos/i.test(etiquetaDe(capa));
-  const cubreArea = (capa: BaseLayer): boolean => {
-    const extOrto = capa.get("extensionOrtofoto") as Extent | undefined;
-    return !extOrto || intersects(extOrto, extension);
-  };
-
-  const elegida =
-    ortofotos.find((c) => esIquitos(c) && cubreArea(c)) ??
-    ortofotos.find(cubreArea) ??
-    ortofotos.find(esIquitos) ??
-    ortofotos[0] ??
-    capasBase.find((c) => c.get("tipoFondo") === "satelital");
-
-  for (const capa of capasBase) {
-    capa.setVisible(capa === elegida);
-  }
-
-  const capaBaseUsada = elegida
-    ? esCapaOrtofoto(elegida)
-      ? etiquetaDe(elegida) || "Ortofoto"
-      : "Satelital"
-    : undefined;
-
-  return {
-    capaBaseUsada,
-    restaurar: () => {
-      for (const { capa, visible } of estadoPrevio) capa.setVisible(visible);
-    },
-  };
-}
-
-/**
- * Enciende la capa WMS de calles de la EPS durante la captura; si la EPS no publica calles
- * (como Iquitos), superpone temporalmente la capa transparente de vías y nombres de calles
- * de Google Hybrid (`lyrs=h`) justo encima del fondo/ortofoto sin lavar la imagen aérea.
- */
-function activarCapaCalles(map: OlMap, capaCalles?: BaseLayer): () => void {
-  if (capaCalles) {
-    const previa = capaCalles.getVisible();
-    let formatPrevio: unknown;
-    let fuenteWms: TileWMS | null = null;
-    if (capaCalles instanceof TileLayer) {
-      const fuente = capaCalles.getSource();
-      if (fuente instanceof TileWMS) {
-        fuenteWms = fuente;
-        formatPrevio = fuente.getParams()?.["FORMAT_OPTIONS"];
-        fuente.updateParams({ FORMAT_OPTIONS: "dpi:135" });
-      }
-    }
-    capaCalles.setVisible(true);
-    return () => {
-      if (fuenteWms) fuenteWms.updateParams({ FORMAT_OPTIONS: formatPrevio });
-      capaCalles.setVisible(previa);
-    };
-  }
-
-  // Teselas estándar de 256 px con `scale=2` y `zDirection: -1` (un nivel menos -> rótulos ~1.5-2× nítidos).
-  const capaEtiquetasCalles = new TileLayer({
-    source: new XYZ({
-      url: URL_ETIQUETAS_CALLES,
-      crossOrigin: "anonymous",
-      tilePixelRatio: 2,
-      zDirection: -1,
-      tileGrid: createXYZ({ tileSize: 256, maxZoom: 20 }),
-    }),
-    opacity: 0.9,
-  });
-  const capas = map.getLayers();
-  let indice = 0;
-  while (indice < capas.getLength()) {
-    const actual = capas.item(indice);
-    const esBase = Boolean(
-      actual.get("tipoFondo") || actual.get("esOrtofoto") || actual instanceof LayerGroup,
-    );
-    if (!esBase) break;
-    indice++;
-  }
-  capas.insertAt(indice, capaEtiquetasCalles);
-  return () => {
-    capas.remove(capaEtiquetasCalles);
-  };
+  return buscar(map.getLayers().getArray());
 }
 
 /**

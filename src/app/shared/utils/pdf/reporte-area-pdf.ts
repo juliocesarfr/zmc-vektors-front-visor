@@ -69,7 +69,7 @@ const SEPARACION_PANEL_MM = 5;
 const ALTO_FICHA_CLIENTE_MM = 23;
 const ALTO_TITULO_FOTO_MM = 5;
 
-/** Plano del área dibujada (con ortofoto, capas activas y leyenda) o ficha individual de un cliente. */
+/** Plano del área dibujada (tal como se ve el mapa, con capas activas y leyenda) o ficha individual de un cliente. */
 export async function descargarReporteArea(datos: ReporteAreaPdf): Promise<void> {
   if (datos.cliente) {
     const [fachadaImg, medidorImg] = await Promise.all([
@@ -356,7 +356,7 @@ async function dibujarHojaConFicha(
   const xColDer = margen + ANCHO_COLUMNA_IZQ_MM + SEPARACION_COLUMNAS_MM;
   const anchoColDer = anchoTotal - ANCHO_COLUMNA_IZQ_MM - SEPARACION_COLUMNAS_MM;
 
-  // Columna izquierda: plano del área con ortofoto
+  // Columna izquierda: plano del área
   const capas = (datos.capasSeleccionadas ?? []).filter(Boolean);
   const altoMaxPlano = altoDisponible - (capas.length > 0 ? ESPACIO_RESUMEN_CAPAS_MM : ESPACIO_RESUMEN_MM);
   const { anchoPx, altoPx } = datos.imagen;
