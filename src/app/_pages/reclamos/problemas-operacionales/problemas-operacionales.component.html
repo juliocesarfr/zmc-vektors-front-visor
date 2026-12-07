@@ -387,6 +387,7 @@
               <p class="ficha-vacia">Sin código de cliente: no se puede consultar.</p>
             }
             @if (solicitud.origencoordenada) {
+              <button pButton type="button" [icon]="controladorGis?.estaGenerandoPdf ? 'pi pi-spin pi-spinner' : 'pi pi-file-pdf'" [label]="controladorGis?.estaGenerandoPdf ? 'Generando PDF…' : 'Imprimir ficha (PDF)'" [disabled]="controladorGis?.estaGenerandoPdf" class="p-button-sm p-button-outlined p-button-danger w-full" style="margin-top: 6px" (click)="controladorGis?.descargarPdfCliente($any(solicitud))"></button>
               <button pButton type="button" icon="pi pi-map" label="Ver en Maps" class="p-button-sm p-button-outlined w-full" style="margin-top: 6px" (click)="abrirStreetView(solicitud)"></button>
             }
           </div>

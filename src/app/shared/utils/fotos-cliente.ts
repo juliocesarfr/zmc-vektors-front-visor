@@ -3,6 +3,7 @@ import type { ControlImgService } from "@host/_servicios/procesar-img/control-im
 import { firstValueFrom, of } from "rxjs";
 import { catchError, timeout } from "rxjs/operators";
 
+import type { ConsultaCapasGisService, FotoGis } from "../../core/gis";
 import {
   TIPOS_RECEPCION_FOTOS_CORTE,
   TIPOS_RECEPCION_FOTOS_LECTURA,
@@ -118,18 +119,58 @@ async function consultarRango(
   return clasificarFotos(data);
 }
 
+function clasificarFotosFichaGis(fotos: FotoGis[]): FotosPredioCliente {
+  if (!fotos.length) return {};
+
+  const esFachadaExacta = (et: string) => /fachada|predio|inmueble|frente/i.test(et);
+  const esPanoramica = (et: string) => /panor[aá]mica/i.test(et);
+  const esMedidorExacto = (et: string) => /medidor/i.test(et);
+  const esCajaAgua = (et: string) => /tapa.*agua|caja.*agua/i.test(et);
+
+  const fachada =
+    fotos.find((f) => esFachadaExacta(f.etiqueta))?.url ??
+    fotos.find((f) => esPanoramica(f.etiqueta))?.url;
+
+  const medidor =
+    fotos.find((f) => esMedidorExacto(f.etiqueta))?.url ??
+    fotos.find((f) => esCajaAgua(f.etiqueta))?.url;
+
+  return {
+    fachada:
+      fachada ??
+      fotos.find((f) => f.url !== medidor && !esMedidorExacto(f.etiqueta) && !esCajaAgua(f.etiqueta))?.url,
+    medidor,
+  };
+}
+
 /**
- * Obtiene las fotos más recientes de fachada del predio y del medidor para un cliente.
- * Busca primero en el rango reciente; si falta alguna, amplía al histórico desde 2020.
+ * Obtiene las fotos de fachada del predio y del medidor para un cliente.
+ * Prioriza las fotos de la ficha catastral (las mismas que muestra el popup);
+ * si falta alguna, completa con ControlImgService (reciente y luego histórico).
  */
 export async function cargarFotosPredioYMedidor(
   controlImg: ControlImgService,
   codsuc: string,
   codcliente: number | string,
+  consulta?: ConsultaCapasGisService,
 ): Promise<FotosPredioCliente> {
+  const textoCliente = String(codcliente ?? "").trim();
+  let desdeFicha: FotosPredioCliente = {};
+
+  if (consulta && textoCliente) {
+    const fotosGis = await firstValueFrom(
+      consulta.fotosDeCliente(textoCliente).pipe(
+        timeout(MS_ESPERA_FOTOS),
+        catchError(() => of<FotoGis[]>([])),
+      ),
+    );
+    desdeFicha = clasificarFotosFichaGis(fotosGis);
+    if (desdeFicha.fachada && desdeFicha.medidor) return desdeFicha;
+  }
+
   const codigoCliente = Number(codcliente);
   const sucursal = String(codsuc ?? "").trim();
-  if (!sucursal || !Number.isFinite(codigoCliente) || codigoCliente <= 0) return {};
+  if (!sucursal || !Number.isFinite(codigoCliente) || codigoCliente <= 0) return desdeFicha;
 
   const tiporecepcion = await obtenerTiposRecepcion(controlImg);
   const reciente = rangoFotosRecientes();
@@ -141,7 +182,11 @@ export async function cargarFotosPredioYMedidor(
     reciente.fecha_final,
     tiporecepcion,
   );
-  if (fotos.fachada && fotos.medidor) return fotos;
+  const combinadas: FotosPredioCliente = {
+    fachada: desdeFicha.fachada ?? fotos.fachada,
+    medidor: desdeFicha.medidor ?? fotos.medidor,
+  };
+  if (combinadas.fachada && combinadas.medidor) return combinadas;
 
   const hoy = formatDate(new Date(), "yyyy-MM-dd", "en-US");
   const historico = await consultarRango(
@@ -153,7 +198,7 @@ export async function cargarFotosPredioYMedidor(
     tiporecepcion,
   );
   return {
-    fachada: fotos.fachada ?? historico.fachada,
-    medidor: fotos.medidor ?? historico.medidor,
+    fachada: combinadas.fachada ?? historico.fachada,
+    medidor: combinadas.medidor ?? historico.medidor,
   };
 }

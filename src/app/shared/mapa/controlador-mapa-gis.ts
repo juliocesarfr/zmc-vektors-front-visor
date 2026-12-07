@@ -531,10 +531,25 @@ export class ControladorMapaGis {
         ? textoCampo(clienteUnico, ["codcliente", "nroSuministro", "suministro"], "")
         : "";
 
+      const capaCalles = this.opciones.gis.tieneCapa("calles")
+        ? this.opciones.capasComerciales().find((c) => c.rol === "calles")?.capa
+        : undefined;
+      const proporcionCaptura = clienteUnico ? 140 / 146 : proporcionDelArea(area);
+
       const [imagen, fotos] = await Promise.all([
-        capturarAreaMapa(this.map, area, proporcionDelArea(area), { usarOrtofoto: true }),
-        clienteUnico && codsuc && codcliente
-          ? cargarFotosPredioYMedidor(this.opciones.gis.controlImg, codsuc, codcliente)
+        capturarAreaMapa(this.map, area, proporcionCaptura, {
+          usarOrtofoto: true,
+          activarCalles: true,
+          capaCalles,
+          escalaPuntos: 3.2,
+        }),
+        clienteUnico && codcliente
+          ? cargarFotosPredioYMedidor(
+              this.opciones.gis.controlImg,
+              codsuc,
+              codcliente,
+              this.opciones.consulta,
+            )
           : Promise.resolve<FotosPredioCliente>({}),
       ]);
 
@@ -554,7 +569,7 @@ export class ControladorMapaGis {
 
       const proyeccion = this.map.getView().getProjection();
       const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
-      const capasSeleccionadas = this.obtenerCapasSeleccionadas(imagen.capaBaseUsada);
+      const capasSeleccionadas = this.obtenerCapasSeleccionadas(imagen.capaBaseUsada, Boolean(capaCalles));
       const { titulo: tituloLeyenda, items: leyenda } = this.construirLeyendaArea(filasListado);
 
       await descargarReporteArea({
@@ -628,7 +643,10 @@ export class ControladorMapaGis {
     return undefined;
   }
 
-  private obtenerCapasSeleccionadas(capaBaseUsada?: string): CapaActivaPdf[] {
+  private obtenerCapasSeleccionadas(
+    capaBaseUsada?: string,
+    tieneCallesEps = false,
+  ): CapaActivaPdf[] {
     const simbolosPorRol: Record<string, { color: string; forma: CapaActivaPdf["forma"] }> = {
       lotes: { color: "#94a3b8", forma: "area" },
       manzanas: { color: "#f59e0b", forma: "area" },
@@ -637,7 +655,7 @@ export class ControladorMapaGis {
       rutaLectura: { color: "#8b5cf6", forma: "linea" },
       fichaAgua: { color: "#0284c7", forma: "punto" },
       fichaAlcantarillado: { color: "#92400e", forma: "punto" },
-      centroideFicha: { color: "#0ea5e9", forma: "punto" },
+      centroideFicha: { color: "#16a34a", forma: "punto" },
       fuentes: { color: "#06b6d4", forma: "punto" },
       tuberiasAgua: { color: "#3b82f6", forma: "linea" },
       tuberiasAlcantarillado: { color: "#b7791f", forma: "linea" },
@@ -666,6 +684,13 @@ export class ControladorMapaGis {
         color: /ortofoto/i.test(capaBaseUsada) ? "#0ea5e9" : "#334155",
       });
     }
+
+    agregar({
+      nombre: tieneCallesEps ? this.opciones.gis.etiquetaCapa("calles") : "Calles (etiquetas)",
+      tipo: "comercial",
+      forma: "linea",
+      color: "#64748b",
+    });
 
     for (const { rol, capa } of this.opciones.capasComerciales()) {
       if (!capa.getVisible()) continue;

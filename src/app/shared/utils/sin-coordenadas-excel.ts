@@ -2,14 +2,14 @@ import type { ExcelService } from "@host/_servicios/reportes/excel.service";
 
 import { ConfigOrigenCoordenada } from "../constantes/coordenadas";
 import { extraerCoordenada } from "../mapa/geo.utils";
+import { ColumnaListado, FilaListado, descargarListadoExcel } from "./listado-excel";
 
-import { ColumnaListado, FilaListado, descargarExcelRegistros } from "./listado-excel";
-
-const COLUMNA_MOTIVO: ColumnaListado = {
-  campo: "motivoSinUbicacion",
-  titulo: "Motivo",
-  anchoExcel: 48,
-};
+// Lo primero que se necesita para ubicar al cliente en el comercial.
+const COLUMNAS_IDENTIFICACION: ColumnaListado[] = [
+  { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
+  { campo: "codsuc", titulo: "Sucursal", anchoExcel: 12 },
+  { campo: "motivoSinUbicacion", titulo: "Motivo", anchoExcel: 48 },
+];
 
 // La coordenada de un cliente sale de su ficha catastral en el GIS (por su suministro): sin ella no hay punto.
 const MOTIVO_SIN_UBICACION =
@@ -35,20 +35,26 @@ export function registrosSinCoordenadas(
 }
 
 /** Descarga el Excel de los registros sin coordenadas; devuelve cuántos salieron. */
-export function descargarExcelSinCoordenadas(
+export async function descargarExcelSinCoordenadas(
   excelService: ExcelService,
   reporte: ReporteSinCoordenadas,
 ): Promise<number> {
   const sinCoordenadas = registrosSinCoordenadas(reporte.registros, reporte.origen);
-  return descargarExcelRegistros(excelService, {
+  if (sinCoordenadas.length === 0) return 0;
+
+  const camposIdentificacion = new Set(COLUMNAS_IDENTIFICACION.map((columna) => columna.campo));
+  await descargarListadoExcel(excelService, {
     titulo: reporte.titulo,
     subcabecera: reporte.subcabecera,
     nombreArchivo: reporte.nombreArchivo,
-    columnas: [COLUMNA_MOTIVO, ...reporte.columnas],
-    registros: sinCoordenadas,
-    aFila: (registro) => ({
+    columnas: [
+      ...COLUMNAS_IDENTIFICACION,
+      ...reporte.columnas.filter((columna) => !camposIdentificacion.has(columna.campo)),
+    ],
+    filas: sinCoordenadas.map((registro) => ({
       ...(reporte.aFila?.(registro) ?? { ...registro }),
       motivoSinUbicacion: MOTIVO_SIN_UBICACION,
-    }),
+    })),
   });
+  return sinCoordenadas.length;
 }

@@ -411,6 +411,11 @@
         <div class="up-section-title loc">
           <span class="marca"></span>Detalles de la conexión
           @if (!sinUbicacion) {
+          <button type="button" class="up-accion" title="Imprimir ficha del cliente (PDF)"
+            [disabled]="controladorGis?.estaGenerandoPdf" (click)="imprimirFichaCliente()">
+            <i class="pi" [ngClass]="controladorGis?.estaGenerandoPdf ? 'pi-spin pi-spinner' : 'pi-file-pdf'"></i>
+            {{ controladorGis?.estaGenerandoPdf ? 'PDF…' : 'Imprimir' }}
+          </button>
           <button type="button" class="up-accion" title="Ver en Google Street View" (click)="
                   abrirStreetView(
                     lecturaSeleccionada?.lon ??

@@ -1,4 +1,5 @@
 import type { ImagenAreaMapa } from "../../mapa/exportar-imagen-mapa";
+import { fechaHoraActual } from "../fechas.utils";
 import type { ColumnaListado, FilaListado } from "../listado-excel";
 import { ESTILO_PDF } from "./estilo-pdf";
 import { dibujarBarraEscala, dibujarNorte, textoArea, textoEscala, type RecuadroPdf } from "./plano-pdf";
@@ -70,11 +71,43 @@ const ALTO_TITULO_FOTO_MM = 5;
 
 /** Plano del área dibujada (con ortofoto, capas activas y leyenda) o ficha individual de un cliente. */
 export async function descargarReporteArea(datos: ReporteAreaPdf): Promise<void> {
+  if (datos.cliente) {
+    const [fachadaImg, medidorImg] = await Promise.all([
+      normalizarImagenParaPdf(datos.cliente.fotoFachada),
+      normalizarImagenParaPdf(datos.cliente.fotoMedidor),
+    ]);
+    const falloCorsFoto =
+      (Boolean(datos.cliente.fotoFachada) && !fachadaImg) ||
+      (Boolean(datos.cliente.fotoMedidor) && !medidorImg);
+
+    if (falloCorsFoto) {
+      await imprimirFichaHtml(datos, fachadaImg?.datos, medidorImg?.datos);
+      return;
+    }
+
+    const reporte = await ReportePdf.crear("landscape");
+    reporte.cabecera({
+      titulo: datos.titulo,
+      subcabecera: datos.subcabecera,
+      codigoCatastral: datos.codigoCatastral,
+      logo: datos.logo,
+      usuario: datos.usuario,
+    });
+    const yInicio = reporte.posicionY;
+    const altoDisponible = ALTO_HOJA_MM - ESTILO_PDF.altoPie - yInicio;
+    const textoClientes =
+      datos.filas === null
+        ? "Clientes en el área: no se cargaron datos"
+        : `Clientes en el área: ${datos.filas.length}`;
+    await dibujarHojaConFicha(reporte, datos, yInicio, altoDisponible, textoClientes, fachadaImg, medidorImg);
+    reporte.guardar(datos.nombreArchivo);
+    return;
+  }
+
   const reporte = await ReportePdf.crear("landscape");
   reporte.cabecera({
     titulo: datos.titulo,
     subcabecera: datos.subcabecera,
-    codigoCatastral: datos.cliente ? datos.codigoCatastral : undefined,
     logo: datos.logo,
     usuario: datos.usuario,
   });
@@ -86,13 +119,9 @@ export async function descargarReporteArea(datos: ReporteAreaPdf): Promise<void>
       ? "Clientes en el área: no se cargaron datos"
       : `Clientes en el área: ${datos.filas.length}`;
 
-  if (datos.cliente) {
-    await dibujarHojaConFicha(reporte, datos, yInicio, altoDisponible, textoClientes);
-  } else {
-    dibujarPlanoSolo(reporte, datos, yInicio, altoDisponible, textoClientes);
-  }
+  dibujarPlanoSolo(reporte, datos, yInicio, altoDisponible, textoClientes);
 
-  const incluirTabla = datos.incluirTabla ?? !datos.cliente;
+  const incluirTabla = datos.incluirTabla ?? true;
   const filas = datos.filas ?? [];
   if (incluirTabla && filas.length > 0) {
     reporte.nuevaHoja();
@@ -318,6 +347,8 @@ async function dibujarHojaConFicha(
   yInicio: number,
   altoDisponible: number,
   textoClientes: string,
+  fachadaPrevia?: ImagenNormalizada | null,
+  medidorPrevio?: ImagenNormalizada | null,
 ): Promise<void> {
   const { margen } = ESTILO_PDF;
   const cliente = datos.cliente!;
@@ -359,8 +390,8 @@ async function dibujarHojaConFicha(
 
   // Columna derecha: foto de fachada, datos del cliente y foto de medidor
   const [fachadaImg, medidorImg] = await Promise.all([
-    normalizarImagenParaPdf(cliente.fotoFachada),
-    normalizarImagenParaPdf(cliente.fotoMedidor),
+    fachadaPrevia !== undefined ? Promise.resolve(fachadaPrevia) : normalizarImagenParaPdf(cliente.fotoFachada),
+    medidorPrevio !== undefined ? Promise.resolve(medidorPrevio) : normalizarImagenParaPdf(cliente.fotoMedidor),
   ]);
 
   const altoRestanteFotos = altoDisponible - ALTO_FICHA_CLIENTE_MM - 5;
@@ -481,11 +512,33 @@ function dibujarDatosCliente(
   documento.text(lineasDir, x + padX + 17, cursorY);
 }
 
-/** Convierte cualquier data URI de imagen en JPEG validado para evitar errores de formato en jsPDF. */
+/** Convierte cualquier data URI o URL remota de imagen en JPEG validado para evitar errores en jsPDF. */
 async function normalizarImagenParaPdf(src: string | undefined): Promise<ImagenNormalizada | null> {
   if (!src) return null;
+  const directo = await cargarImagenEnCanvas(src, /^https?:\/\//i.test(src));
+  if (directo) return directo;
+  if (!/^https?:\/\//i.test(src)) return null;
+
+  try {
+    const resp = await fetch(src, { mode: "cors" });
+    if (!resp.ok) return null;
+    const blob = await resp.blob();
+    const dataUri = await new Promise<string | null>((resolver) => {
+      const lector = new FileReader();
+      lector.onload = () => resolver(typeof lector.result === "string" ? lector.result : null);
+      lector.onerror = () => resolver(null);
+      lector.readAsDataURL(blob);
+    });
+    return dataUri ? cargarImagenEnCanvas(dataUri, false) : null;
+  } catch {
+    return null;
+  }
+}
+
+function cargarImagenEnCanvas(src: string, conCors: boolean): Promise<ImagenNormalizada | null> {
   return new Promise((resolver) => {
     const img = new Image();
+    if (conCors) img.crossOrigin = "anonymous";
     img.onload = () => {
       if (!img.naturalWidth || !img.naturalHeight) {
         resolver(null);
@@ -515,4 +568,182 @@ async function normalizarImagenParaPdf(src: string | undefined): Promise<ImagenN
     img.onerror = () => resolver(null);
     img.src = src;
   });
+}
+
+/**
+ * Cuando el servidor de fotos catastrales no envía cabeceras CORS (el canvas de jsPDF no puede
+ * leer los píxeles, aunque `<img>` sí las muestra), abre la misma ficha A4 apaisada en un iframe
+ * de impresión nativa del navegador para que las fotos salgan completas al imprimir o guardar PDF.
+ */
+async function imprimirFichaHtml(
+  datos: ReporteAreaPdf,
+  fachadaDataUri?: string,
+  medidorDataUri?: string,
+): Promise<void> {
+  const cliente = datos.cliente!;
+  const srcFachada = fachadaDataUri ?? cliente.fotoFachada ?? "";
+  const srcMedidor = medidorDataUri ?? cliente.fotoMedidor ?? "";
+  const subcabecera = datos.subcabecera.filter(Boolean).join(" · ");
+  const capasTexto = (datos.capasSeleccionadas ?? []).map((c) => c.nombre).filter(Boolean).join(" · ");
+  const metrosPorMm = (datos.imagen.metrosPorPixel * datos.imagen.anchoPx) / ANCHO_COLUMNA_IZQ_MM;
+  const metrosBarra = elegirEscalaRedonda(metrosPorMm * 32);
+  const anchoBarraMm = Math.max(16, Math.min(46, metrosBarra / (metrosPorMm || 1)));
+  const etiquetaBarra = metrosBarra >= 1000 ? `${metrosBarra / 1000} km` : `${metrosBarra} m`;
+  const resumen = [
+    `Área: ${textoArea(datos.areaMetrosCuadrados)}`,
+    `Clientes en el área: ${datos.filas?.length ?? 1}`,
+    textoEscala(metrosPorMm),
+  ].join(" · ");
+
+  const html = `<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>${escaparHtml(datos.titulo)}</title>
+  <style>
+    @page { size: A4 landscape; margin: 9mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #1e293b; background: #fff; }
+    .hoja { width: 100%; height: 190mm; display: flex; flex-direction: column; }
+    .cabecera { display: flex; align-items: center; justify-content: space-between; gap: 3mm; border-bottom: 1.5px solid #095279; padding-bottom: 2.5mm; margin-bottom: 3mm; }
+    .logo { flex: 0 0 38mm; display: flex; align-items: center; }
+    .logo img { max-width: 36mm; max-height: 15mm; object-fit: contain; }
+    .centro { flex: 1; text-align: center; padding: 0 2mm; }
+    .titulo { font-size: 13pt; font-weight: 700; color: #095279; }
+    .sub { font-size: 7.5pt; color: #64748b; margin-top: 1mm; }
+    .catastral { font-size: 9pt; font-weight: 700; color: #095279; margin-top: 1.5mm; }
+    .meta { flex: 0 0 auto; min-width: 44mm; padding-right: 1mm; text-align: right; font-size: 7.5pt; color: #475569; line-height: 1.45; white-space: nowrap; }
+    .cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: 140mm 1fr; gap: 5mm; }
+    .col-izq { display: flex; flex-direction: column; min-height: 0; }
+    .plano-marco { position: relative; flex: 1; min-height: 0; border: 1px solid #095279; overflow: hidden; background: #f8fafc; }
+    .plano-marco img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .norte { position: absolute; top: 3mm; right: 3mm; width: 10mm; height: 10mm; border-radius: 50%; background: rgba(255,255,255,0.92); border: 1px solid #095279; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 7pt; font-weight: 700; color: #095279; line-height: 1; }
+    .escala { position: absolute; right: 3mm; bottom: 3mm; background: rgba(255,255,255,0.92); border: 0.75px solid #cbd5e1; padding: 1.2mm 2mm; border-radius: 1mm; }
+    .escala-labels { display: flex; justify-content: space-between; font-size: 6.5pt; font-weight: 700; color: #0f172a; margin-bottom: 0.8mm; }
+    .escala-barra { height: 2mm; display: flex; border: 0.6px solid #095279; }
+    .escala-barra span:first-child { flex: 1; background: #095279; }
+    .escala-barra span:last-child { flex: 1; background: #fff; }
+    .resumen { font-size: 7.5pt; color: #334155; margin-top: 2mm; }
+    .capas { font-size: 7.5pt; color: #334155; margin-top: 0.8mm; }
+    .capas b { color: #095279; }
+    .col-der { display: flex; flex-direction: column; gap: 2.5mm; min-height: 0; }
+    .panel-foto { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+    .panel-foto.fachada { flex: 1.25; }
+    .titulo-foto { text-align: center; font-size: 8.5pt; font-weight: 700; color: #095279; letter-spacing: 0.3px; margin-bottom: 1mm; }
+    .marco-foto { flex: 1; min-height: 0; border: 1px solid #cbd5e1; border-radius: 1mm; background: #f8fafc; display: flex; align-items: center; justify-content: center; padding: 1.5mm; overflow: hidden; }
+    .marco-foto img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+    .vacio { font-size: 8pt; color: #94a3b8; }
+    .ficha { background: #f1f5f9; border: 1px solid #cbd5e1; border-left: 3px solid #095279; border-radius: 1mm; padding: 2.2mm 3mm; font-size: 7.8pt; line-height: 1.5; }
+    .ficha-fila { display: flex; gap: 4mm; }
+    .ficha-fila > div { flex: 1; }
+    .ficha b { color: #095279; }
+  </style>
+</head>
+<body>
+  <div class="hoja">
+    <div class="cabecera">
+      <div class="logo">${datos.logo ? `<img src="${escaparHtml(datos.logo)}" alt="Logo" />` : ""}</div>
+      <div class="centro">
+        <div class="titulo">${escaparHtml(datos.titulo)}</div>
+        ${subcabecera ? `<div class="sub">${escaparHtml(subcabecera)}</div>` : ""}
+        ${datos.codigoCatastral ? `<div class="catastral">${escaparHtml(datos.codigoCatastral)}</div>` : ""}
+      </div>
+      <div class="meta">
+        <div>Fecha: ${escaparHtml(fechaHoraActual())}</div>
+        ${datos.usuario ? `<div>Usuario: ${escaparHtml(datos.usuario)}</div>` : ""}
+      </div>
+    </div>
+    <div class="cuerpo">
+      <div class="col-izq">
+        <div class="plano-marco">
+          <img src="${datos.imagen.datos}" alt="Plano" />
+          <div class="norte">▲<span>N</span></div>
+          <div class="escala" style="width:${anchoBarraMm.toFixed(1)}mm">
+            <div class="escala-labels"><span>0</span><span>${escaparHtml(etiquetaBarra)}</span></div>
+            <div class="escala-barra"><span></span><span></span></div>
+          </div>
+        </div>
+        <div class="resumen">${escaparHtml(resumen)}</div>
+        ${capasTexto ? `<div class="capas"><b>Capas seleccionadas:</b> ${escaparHtml(capasTexto)}</div>` : ""}
+      </div>
+      <div class="col-der">
+        <div class="panel-foto fachada">
+          <div class="titulo-foto">FOTO FACHADA PREDIO</div>
+          <div class="marco-foto">
+            ${srcFachada ? `<img src="${escaparHtml(srcFachada)}" alt="Fachada del predio" />` : `<span class="vacio">Sin foto de fachada disponible</span>`}
+          </div>
+        </div>
+        <div class="ficha">
+          <div class="ficha-fila">
+            <div><b>Cód. cliente:</b> ${escaparHtml(cliente.codcliente || "-")}</div>
+            <div><b>N° Medidor:</b> ${escaparHtml(cliente.nromedidor || "-")}</div>
+          </div>
+          <div><b>Propietario:</b> ${escaparHtml(cliente.propietario || "-")}</div>
+          <div><b>Dirección:</b> ${escaparHtml(cliente.direccion || "-")}</div>
+        </div>
+        <div class="panel-foto">
+          <div class="titulo-foto">FOTO MEDIDOR AGUA</div>
+          <div class="marco-foto">
+            ${srcMedidor ? `<img src="${escaparHtml(srcMedidor)}" alt="Medidor de agua" />` : `<span class="vacio">Sin foto de medidor disponible</span>`}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+  const iframe = document.createElement("iframe");
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument ?? iframe.contentWindow?.document;
+  if (!doc || !iframe.contentWindow) {
+    iframe.remove();
+    return;
+  }
+
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const imagenes = Array.from(doc.querySelectorAll("img"));
+  await Promise.race([
+    Promise.all(
+      imagenes.map(
+        (img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise<void>((res) => {
+                img.onload = () => res();
+                img.onerror = () => res();
+              }),
+      ),
+    ),
+    new Promise<void>((res) => window.setTimeout(res, 6000)),
+  ]);
+
+  const limpiar = () => window.setTimeout(() => iframe.remove(), 1000);
+  iframe.contentWindow.onafterprint = limpiar;
+  iframe.contentWindow.focus();
+  iframe.contentWindow.print();
+  window.setTimeout(() => iframe.remove(), 60000);
+}
+
+function elegirEscalaRedonda(objetivoMetros: number): number {
+  const opciones = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
+  return opciones.find((v) => v >= objetivoMetros) ?? 2000;
+}
+
+function escaparHtml(texto: string): string {
+  return texto
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }

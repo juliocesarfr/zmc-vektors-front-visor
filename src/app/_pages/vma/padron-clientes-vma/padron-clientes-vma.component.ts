@@ -173,6 +173,15 @@ export class PadronClientesVmaComponent implements OnInit {
     this.filtrosVisible = !this.filtrosVisible;
   }
 
+  get estaGenerandoPdf(): boolean {
+    return this.visor?.estaGenerandoPdf ?? false;
+  }
+
+  imprimirFichaCliente(): void {
+    if (!this.clienteSeleccionado) return;
+    void this.visor?.descargarPdfCliente(this.clienteSeleccionado);
+  }
+
   /** Clic en la tarjeta "Clientes": Excel de todos los clientes cargados. */
   async descargarClientes(): Promise<void> {
     if (this.totalClientes === 0) return;

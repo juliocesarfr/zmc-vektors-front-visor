@@ -95,8 +95,8 @@ const MAXIMO_PUNTOS_EN_LOTE = 50;
 // Fichas que se revisan por suministro para elegir la más reciente.
 const FICHAS_POR_CLIENTE = 20;
 
-// Píxeles de tolerancia alrededor del clic: una válvula es un punto diminuto y sin margen casi nunca se acierta.
-const TOLERANCIA_PX = 8;
+// Píxeles de tolerancia alrededor del clic: una válvula o punto de usuario necesita margen para acertarle al clic.
+const TOLERANCIA_PX = 12;
 
 // Solo se ocultan cuando la capa no declara sus atributos en CONFIG_EPS.
 export const COLUMNAS_OCULTAS = new Set([

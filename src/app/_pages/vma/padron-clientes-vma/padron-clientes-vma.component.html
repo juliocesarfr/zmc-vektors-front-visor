@@ -260,8 +260,11 @@
   <ng-container map-popup>
     <app-mapa-popup-cliente
       [clienteSeleccionado]="clienteSeleccionado"
+      [mostrarBotonImprimir]="true"
+      [imprimiendoPdf]="estaGenerandoPdf"
       (onCerrar)="cerrarPopup()"
       (onVerStreetView)="abrirStreetView()"
+      (onImprimirPdf)="imprimirFichaCliente()"
     >
     </app-mapa-popup-cliente>
   </ng-container>

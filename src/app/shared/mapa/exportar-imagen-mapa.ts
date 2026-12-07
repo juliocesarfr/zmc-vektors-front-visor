@@ -1,5 +1,13 @@
 import type OlMap from "ol/Map";
 import type BaseLayer from "ol/layer/Base";
+import BaseVectorLayer from "ol/layer/BaseVector";
+import LayerGroup from "ol/layer/Group";
+import TileLayer from "ol/layer/Tile";
+import TileWMS from "ol/source/TileWMS";
+import XYZ from "ol/source/XYZ";
+import { createXYZ } from "ol/tilegrid";
+import type { FeatureLike } from "ol/Feature";
+import type Style from "ol/style/Style";
 import { getCenter, getHeight, getWidth, intersects, type Extent } from "ol/extent";
 import Circle from "ol/geom/Circle";
 import Polygon, { fromCircle } from "ol/geom/Polygon";
@@ -27,7 +35,16 @@ export interface OpcionesCaptura {
   ladoMayorPx?: number;
   /** Activa temporalmente la ortofoto (o satelital si no cubre el área) para la captura impresa. */
   usarOrtofoto?: boolean;
+  /** Enciende la capa de calles de la EPS o, si no tiene, una capa transparente de nombres de calles. */
+  activarCalles?: boolean;
+  /** Capa WMS de calles de la EPS (si existe) para encenderla temporalmente durante la captura. */
+  capaCalles?: BaseLayer;
+  /** Factor de aumento temporal para puntos y etiquetas vectoriales (útil en PDF de alta resolución). */
+  escalaPuntos?: number;
 }
+
+const URL_ETIQUETAS_CALLES =
+  "https://mt1.google.com/vt/lyrs=h&scale=2&x={x}&y={y}&z={z}";
 
 // Lado mayor de la imagen: el doble de lo que se ve en un monitor común, para que los rótulos se lean impresos.
 const LADO_MAYOR_POR_DEFECTO_PX = 2200;
@@ -54,6 +71,9 @@ export async function capturarAreaMapa(
     textoAviso = "Generando PDF…",
     ladoMayorPx = LADO_MAYOR_POR_DEFECTO_PX,
     usarOrtofoto = false,
+    activarCalles = false,
+    capaCalles,
+    escalaPuntos = 1,
   } = opciones;
   const capasDibujo = map.getAllLayers().filter((capa) => capa.get("isDrawLayer") && capa.getVisible());
   const contorno = area instanceof Circle ? fromCircle(area, 96) : area;
@@ -61,6 +81,8 @@ export async function capturarAreaMapa(
   const fondo = usarOrtofoto
     ? activarCapaOrtofoto(map, extension)
     : { restaurar: () => undefined, capaBaseUsada: undefined };
+  const restaurarCalles = activarCalles ? activarCapaCalles(map, capaCalles) : () => undefined;
+  const restaurarPuntos = escalaPuntos > 1 ? escalarPuntosVectoriales(map, escalaPuntos) : () => undefined;
 
   const tamanoImagen: [number, number] =
     proporcionAnchoAlto >= 1
@@ -98,6 +120,8 @@ export async function capturarAreaMapa(
       capaBaseUsada: fondo.capaBaseUsada,
     };
   } finally {
+    restaurarPuntos();
+    restaurarCalles();
     fondo.restaurar();
     capasDibujo.forEach((capa) => capa.setVisible(true));
     map.setSize(tamanoOriginal);
@@ -176,10 +200,17 @@ function activarCapaOrtofoto(
     return /ortofoto/i.test(texto);
   };
 
-  const capasBase = map
-    .getLayers()
-    .getArray()
-    .filter((capa): capa is BaseLayer => Boolean(capa.get("tipoFondo") || esCapaOrtofoto(capa)));
+  const capasBase: BaseLayer[] = [];
+  const recogerBases = (capa: BaseLayer): void => {
+    if (esCapaOrtofoto(capa) || capa.get("tipoFondo")) {
+      capasBase.push(capa);
+      return;
+    }
+    if (capa instanceof LayerGroup) {
+      capa.getLayers().forEach((hija) => recogerBases(hija));
+    }
+  };
+  map.getLayers().forEach((capa) => recogerBases(capa));
   if (capasBase.length === 0) return { restaurar: () => undefined };
 
   const estadoPrevio = capasBase.map((capa) => ({ capa, visible: capa.getVisible() }));
@@ -215,6 +246,145 @@ function activarCapaOrtofoto(
       for (const { capa, visible } of estadoPrevio) capa.setVisible(visible);
     },
   };
+}
+
+/**
+ * Enciende la capa WMS de calles de la EPS durante la captura; si la EPS no publica calles
+ * (como Iquitos), superpone temporalmente la capa transparente de vías y nombres de calles
+ * de Google Hybrid (`lyrs=h`) justo encima del fondo/ortofoto sin lavar la imagen aérea.
+ */
+function activarCapaCalles(map: OlMap, capaCalles?: BaseLayer): () => void {
+  if (capaCalles) {
+    const previa = capaCalles.getVisible();
+    let formatPrevio: unknown;
+    let fuenteWms: TileWMS | null = null;
+    if (capaCalles instanceof TileLayer) {
+      const fuente = capaCalles.getSource();
+      if (fuente instanceof TileWMS) {
+        fuenteWms = fuente;
+        formatPrevio = fuente.getParams()?.["FORMAT_OPTIONS"];
+        fuente.updateParams({ FORMAT_OPTIONS: "dpi:135" });
+      }
+    }
+    capaCalles.setVisible(true);
+    return () => {
+      if (fuenteWms) fuenteWms.updateParams({ FORMAT_OPTIONS: formatPrevio });
+      capaCalles.setVisible(previa);
+    };
+  }
+
+  // Teselas estándar de 256 px con `scale=2` y `zDirection: -1` (un nivel menos -> rótulos ~1.5-2× nítidos).
+  const capaEtiquetasCalles = new TileLayer({
+    source: new XYZ({
+      url: URL_ETIQUETAS_CALLES,
+      crossOrigin: "anonymous",
+      tilePixelRatio: 2,
+      zDirection: -1,
+      tileGrid: createXYZ({ tileSize: 256, maxZoom: 20 }),
+    }),
+    opacity: 0.9,
+  });
+  const capas = map.getLayers();
+  let indice = 0;
+  while (indice < capas.getLength()) {
+    const actual = capas.item(indice);
+    const esBase = Boolean(
+      actual.get("tipoFondo") || actual.get("esOrtofoto") || actual instanceof LayerGroup,
+    );
+    if (!esBase) break;
+    indice++;
+  }
+  capas.insertAt(indice, capaEtiquetasCalles);
+  return () => {
+    capas.remove(capaEtiquetasCalles);
+  };
+}
+
+/**
+ * Escala temporalmente los puntos y etiquetas de capas vectoriales (`VectorLayer` / `VectorImageLayer`)
+ * y de capas WMS con `SLD_BODY` para que, al renderizar a 2200 px y reducirlo a A4, salgan grandes y legibles.
+ */
+function escalarPuntosVectoriales(map: OlMap, factor: number): () => void {
+  const restauraciones: (() => void)[] = [];
+  const envolver = (resultado: Style | Style[] | void): Style | Style[] | void => {
+    if (!resultado) return resultado;
+    return Array.isArray(resultado)
+      ? resultado.map((s) => escalarEstilo(s, factor))
+      : escalarEstilo(resultado, factor);
+  };
+
+  for (const capa of map.getAllLayers()) {
+    if (!capa.getVisible() || capa.get("isDrawLayer")) continue;
+
+    if (capa instanceof BaseVectorLayer) {
+      const estiloOriginal = capa.getStyle();
+      const funcionEstilo = capa.getStyleFunction();
+      if (!funcionEstilo) continue;
+
+      capa.setStyle((feature: FeatureLike, resolution: number) =>
+        envolver(funcionEstilo(feature, resolution)),
+      );
+      restauraciones.push(() => capa.setStyle(estiloOriginal));
+      continue;
+    }
+
+    if (capa instanceof TileLayer) {
+      const fuente = capa.getSource();
+      if (fuente instanceof TileWMS) {
+        const sldOriginal = fuente.getParams()?.["SLD_BODY"];
+        if (typeof sldOriginal === "string" && sldOriginal.trim() !== "") {
+          const factorWms = Math.min(2.6, Math.max(1.8, factor * 0.72));
+          fuente.updateParams({ SLD_BODY: escalarSld(sldOriginal, factorWms) });
+          restauraciones.push(() => fuente.updateParams({ SLD_BODY: sldOriginal }));
+        }
+      }
+    }
+  }
+
+  return () => {
+    for (const restaurar of restauraciones) restaurar();
+  };
+}
+
+function escalarSld(sld: string, factor: number): string {
+  const escalarNumero = (valor: string, mult = factor) => String(Math.round(Number(valor) * mult * 10) / 10);
+  return sld
+    .replace(/<Size>(\d+(?:\.\d+)?)<\/Size>/g, (_, n) => `<Size>${escalarNumero(n)}</Size>`)
+    .replace(
+      /(<CssParameter name="font-size">)(\d+(?:\.\d+)?)(<\/CssParameter>)/g,
+      (_, a, n, b) => `${a}${escalarNumero(n)}${b}`,
+    )
+    .replace(
+      /(<CssParameter name="stroke-width">)(\d+(?:\.\d+)?)(<\/CssParameter>)/g,
+      (_, a, n, b) => `${a}${escalarNumero(n, Math.min(factor, 2))}${b}`,
+    )
+    .replace(
+      /<DisplacementY>(-?\d+(?:\.\d+)?)<\/DisplacementY>/g,
+      (_, n) => `<DisplacementY>${escalarNumero(n)}</DisplacementY>`,
+    )
+    .replace(
+      /<Radius>(\d+(?:\.\d+)?)<\/Radius>/g,
+      (_, n) => `<Radius>${escalarNumero(n, Math.min(factor, 1.8))}</Radius>`,
+    );
+}
+
+function escalarEstilo(estilo: Style, factor: number): Style {
+  const copia = estilo.clone();
+  const imagen = copia.getImage();
+  if (imagen) {
+    const escalaActual = imagen.getScale();
+    const base = typeof escalaActual === "number" ? escalaActual : 1;
+    imagen.setScale(base * factor);
+  }
+  const texto = copia.getText();
+  if (texto) {
+    const escalaActual = texto.getScale();
+    const base = typeof escalaActual === "number" ? escalaActual : 1;
+    texto.setScale(base * factor);
+    const offsetY = texto.getOffsetY();
+    if (offsetY) texto.setOffsetY(offsetY * factor);
+  }
+  return copia;
 }
 
 /** Junta en un lienzo los lienzos de cada capa, con su opacidad y su posición (ejemplo "export-map" de OpenLayers). */

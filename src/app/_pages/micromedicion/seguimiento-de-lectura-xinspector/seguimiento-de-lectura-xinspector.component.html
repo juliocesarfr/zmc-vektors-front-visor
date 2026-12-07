@@ -423,40 +423,53 @@
             <span class="sp-label">Suministro</span>
             <span class="sp-val" style="justify-content: space-between; width: 100%">
               <span>{{ registroSeleccionado['codcliente'] || '-' }}</span>
-              <button
-                pButton
-                type="button"
-                class="p-button-outlined p-button-sm p-button-warning"
-                title="Ver en Google Street View"
-                (click)="
-                  abrirStreetView(
-                    $any(
-                      registroSeleccionado['lonpredio'] ??
-                        registroSeleccionado['longitud'] ??
-                        registroSeleccionado['lon']
-                    ),
-                    $any(
-                      registroSeleccionado['latpredio'] ??
-                        registroSeleccionado['latitud'] ??
-                        registroSeleccionado['lat']
+              <div style="display: flex; align-items: center; gap: 0.35rem">
+                <button
+                  pButton
+                  type="button"
+                  class="p-button-outlined p-button-sm p-button-danger"
+                  [icon]="controladorGis?.estaGenerandoPdf ? 'pi pi-spin pi-spinner' : 'pi pi-file-pdf'"
+                  [label]="controladorGis?.estaGenerandoPdf ? 'PDF…' : 'Imprimir'"
+                  [disabled]="controladorGis?.estaGenerandoPdf"
+                  title="Imprimir ficha del cliente (PDF)"
+                  (click)="controladorGis?.descargarPdfCliente($any(registroSeleccionado))"
+                  style="padding: 0.2rem 0.5rem"
+                ></button>
+                <button
+                  pButton
+                  type="button"
+                  class="p-button-outlined p-button-sm p-button-warning"
+                  title="Ver en Google Street View"
+                  (click)="
+                    abrirStreetView(
+                      $any(
+                        registroSeleccionado['lonpredio'] ??
+                          registroSeleccionado['longitud'] ??
+                          registroSeleccionado['lon']
+                      ),
+                      $any(
+                        registroSeleccionado['latpredio'] ??
+                          registroSeleccionado['latitud'] ??
+                          registroSeleccionado['lat']
+                      )
                     )
-                  )
-                "
-                style="
-                  display: flex;
-                  align-items: center;
-                  justify-content: center;
-                  gap: 0.5rem;
-                  padding: 0.2rem 0.6rem;
-                "
-              >
-                <img
-                  src="assets/images/img-georeferencia/google-street-view-icon.gif"
-                  style="height: 2rem"
-                  alt="Street View"
-                />
-                <span style="font-weight: 900; font-size: 0.85rem">Ver en Maps</span>
-              </button>
+                  "
+                  style="
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    gap: 0.5rem;
+                    padding: 0.2rem 0.6rem;
+                  "
+                >
+                  <img
+                    src="assets/images/img-georeferencia/google-street-view-icon.gif"
+                    style="height: 2rem"
+                    alt="Street View"
+                  />
+                  <span style="font-weight: 900; font-size: 0.85rem">Ver en Maps</span>
+                </button>
+              </div>
             </span>
           </div>
           <div class="sp-row">
