@@ -122,7 +122,7 @@ export class GisConfigService {
   }
 
   get ortofotos(): OrtofotoGis[] {
-    return this.actual.ortofotos ?? [];
+    return (this.otraCiudadActiva ?? this.actual).ortofotos ?? [];
   }
 
   /** Título de la EPS, o el de la otra ciudad si se entró por su sistema. */

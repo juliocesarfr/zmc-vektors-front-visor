@@ -36,6 +36,7 @@ import { FormsModule } from "@angular/forms";
 import { Router } from "@angular/router";
 import { volverAlMainGeoreferencia } from "../../../shared/utils/navegacion.utils";
 import { SelectModule } from "primeng/select";
+import { MultiSelectModule } from "primeng/multiselect";
 import { ButtonModule } from "primeng/button";
 import { ToastModule } from "primeng/toast";
 import { TableModule } from "primeng/table";
@@ -92,6 +93,8 @@ import { DetalleTomaLecturaInspector } from "@host/_models/vektors/DetalleTomaLe
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
 import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
+import { EstadosMedidorService } from "../../../core/gis/estados-medidor.service";
+import { EstadoMedidor } from "@host/_models/vektors/EstadoMedidor";
 const COLUMNAS_TABLA_SEGUIMIENTO: ColumnaListado[] = [
   { campo: "codcliente", titulo: "Cód. cliente", anchoExcel: 12 },
   { campo: "propietario", titulo: "Titular", anchoExcel: 35 },
@@ -101,6 +104,7 @@ const COLUMNAS_TABLA_SEGUIMIENTO: ColumnaListado[] = [
   { campo: "nromed", titulo: "Medidor", anchoExcel: 15 },
   { campo: "lecturaultima", titulo: "Lect. actual", anchoExcel: 12 },
   { campo: "consumo", titulo: "Consumo", anchoExcel: 10 },
+  { campo: "estadomedidor", titulo: "Estado del medidor", anchoExcel: 28 },
   { campo: "situacionToma", titulo: "Lectura", anchoExcel: 12 },
   { campo: "distanciaToma", titulo: "Distancia de la toma", anchoExcel: 14 },
   { campo: "fechamovil", titulo: "Fecha de toma", anchoExcel: 20 },
@@ -116,6 +120,7 @@ const COLUMNAS_TABLA_SEGUIMIENTO: ColumnaListado[] = [
     CommonModule,
     FormsModule,
     SelectModule,
+    MultiSelectModule,
     ButtonModule,
     ToastModule,
     TableModule,
@@ -142,6 +147,7 @@ export class SeguimientoDeLecturaXinspectorComponent
   private readonly sucursalCambiada = new Subject<void>();
   private readonly gis = inject(GisConfigService);
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
+  private readonly estadosMedidorService = inject(EstadosMedidorService);
   private readonly excelService = inject(ExcelService);
   controladorGis?: ControladorMapaGis;
   /** Detalle del inspector pintado en el mapa; con él se arma el listado del área dibujada. */
@@ -192,6 +198,8 @@ export class SeguimientoDeLecturaXinspectorComponent
   selectedSucursal: any = null;
   selectedSector: SectorCiclo | null = null;
   selectedInspector: InspectorLectura | null = null;
+  listaEstadosMedidor: EstadoMedidor[] = [];
+  selectedEstadosMedidor: string[] = [];
   selectedAnio = "";
   selectedMes = "";
 
@@ -245,6 +253,10 @@ export class SeguimientoDeLecturaXinspectorComponent
 
   ngOnInit(): void {
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
+    this.estadosMedidorService
+      .listar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((estados) => (this.listaEstadosMedidor = estados));
 
     this.aperturaService
       .getCiclos()
@@ -287,6 +299,7 @@ export class SeguimientoDeLecturaXinspectorComponent
             `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
             `Inspector: ${this.nombreInspector(this.selectedInspector?.codinspector)}`,
             `Periodo: ${this.selectedMes}/${this.selectedAnio}`,
+            `Estado del medidor: ${this.nombresEstadosMedidor()}`,
           ],
           excelService: this.excelService,
         },
@@ -574,7 +587,16 @@ export class SeguimientoDeLecturaXinspectorComponent
       codsector: this.selectedSector?.codsector || "%",
       anio: this.selectedAnio,
       mes: this.selectedMes,
+      estadomedidor: (this.selectedEstadosMedidor || []).join(","),
     };
+  }
+
+  private nombresEstadosMedidor(): string {
+    if (!this.selectedEstadosMedidor?.length) return "TODOS";
+    return this.listaEstadosMedidor
+      .filter((estado) => this.selectedEstadosMedidor.includes(estado.codigo))
+      .map((estado) => estado.descripcion)
+      .join(", ");
   }
 
   // ============================================================

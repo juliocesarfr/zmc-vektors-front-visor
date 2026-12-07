@@ -67,6 +67,11 @@
               }}
             </span>
           }
+          @if (selectedEstadosMedidor?.length > 0) {
+            <span class="filtro-chip estado">
+              <i class="pi pi-gauge"></i> {{ selectedEstadosMedidor.length }} est. medidor
+            </span>
+          }
           @if (selectedTipoPromedio) {
             <span class="filtro-chip promedio">
               <i class="pi pi-chart-bar"></i> {{ selectedTipoPromedio?.descripcion }}
@@ -222,6 +227,30 @@
               </ng-template>
             </p-multiSelect>
             <label>Estado Lectura</label>
+          </span>
+        }
+
+        @if (selectedSucursal && listaEstadosMedidor.length > 0) {
+          <span class="p-float-label">
+            <p-multiSelect
+              inputId="estadosMedidorDigitacion"
+              [options]="listaEstadosMedidor"
+              [(ngModel)]="selectedEstadosMedidor"
+              optionLabel="descripcion"
+              optionValue="codigo"
+              [filter]="true"
+              [showClear]="true"
+              [style]="{ width: '210px' }"
+              placeholder="Todos"
+              [appendTo]="'body'"
+              [maxSelectedLabels]="1"
+              selectedItemsLabel="{0} estados"
+            >
+              <ng-template let-estado pTemplate="item">
+                <div>({{ estado.codigo }}) - {{ estado.descripcion }}</div>
+              </ng-template>
+            </p-multiSelect>
+            <label for="estadosMedidorDigitacion">Estado Medidor</label>
           </span>
         }
 

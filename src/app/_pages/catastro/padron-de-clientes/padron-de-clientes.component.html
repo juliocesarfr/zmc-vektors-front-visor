@@ -55,6 +55,16 @@
               <i class="pi pi-users"></i> Tipo Usr: {{ getDescTipoUsuario() }}
             </span>
           }
+          @if (selectedReservorio !== 'ALL') {
+            <span class="filtro-chip urbanizacion">
+              <i class="pi pi-database"></i> {{ getDescReservorio() }}
+            </span>
+          }
+          @if (selectedDistrito !== 'ALL') {
+            <span class="filtro-chip urbanizacion">
+              <i class="pi pi-map-marker"></i> {{ getDescDistrito() }}
+            </span>
+          }
         </div>
       }
       <button class="cd-toggle-filtros" (click)="toggleFiltros()" [class.active]="filtrosVisible">
@@ -272,6 +282,42 @@
             >
             </p-select>
             <label>Tipo de Usuario</label>
+          </span>
+        }
+
+        @if (selectedSucursal && listaReservorios.length > 0) {
+          <span class="p-float-label">
+            <p-select
+              [options]="listaReservorios"
+              [(ngModel)]="selectedReservorio"
+              optionLabel="descripcion"
+              optionValue="codigo"
+              filterBy="descripcion"
+              [filter]="true"
+              [style]="{ width: '200px' }"
+              placeholder="Reservorio"
+              [appendTo]="'body'"
+            >
+            </p-select>
+            <label>Reservorio</label>
+          </span>
+        }
+
+        @if (selectedSucursal && listaDistritos.length > 0) {
+          <span class="p-float-label">
+            <p-select
+              [options]="listaDistritos"
+              [(ngModel)]="selectedDistrito"
+              optionLabel="descripcion"
+              optionValue="codigo"
+              filterBy="descripcion"
+              [filter]="true"
+              [style]="{ width: '200px' }"
+              placeholder="Distrito"
+              [appendTo]="'body'"
+            >
+            </p-select>
+            <label>Distrito</label>
           </span>
         }
 
@@ -528,6 +574,14 @@
               <div class="up-cell">
                 <span class="uc-label">Actividad</span
                 ><span class="uc-val">{{ clienteSeleccionado.actividad || '-' }}</span>
+              </div>
+              <div class="up-cell span-2">
+                <span class="uc-label">Distrito</span
+                ><span class="uc-val">{{ clienteSeleccionado.distrito || '-' }}</span>
+              </div>
+              <div class="up-cell">
+                <span class="uc-label">Reservorio</span
+                ><span class="uc-val">{{ clienteSeleccionado.reservorio || '-' }}</span>
               </div>
             </div>
           </div>

@@ -39,6 +39,11 @@
               ><i class="pi pi-tag"></i> {{ selectedEstados.length }} estados</span
             >
           }
+          @if (selectedEstadosMedidor?.length > 0) {
+            <span class="filtro-chip urbanizacion">
+              <i class="pi pi-gauge"></i> {{ selectedEstadosMedidor.length }} est. medidor
+            </span>
+          }
           @if (consumoInicial != null || consumoFinal != null) {
             <span class="filtro-chip actividad">
               <i class="pi pi-filter"></i> Consumo {{ consumoInicial ?? 0 }} –
@@ -223,6 +228,30 @@
               </ng-template>
             </p-multiSelect>
             <label for="estadosVariacion">Estado Lectura (mes 2)</label>
+          </span>
+        }
+
+        @if (selectedSucursal && listaEstadosMedidor.length > 0) {
+          <span class="p-float-label">
+            <p-multiSelect
+              inputId="estadosMedidorVariacion"
+              [options]="listaEstadosMedidor"
+              [(ngModel)]="selectedEstadosMedidor"
+              optionLabel="descripcion"
+              optionValue="codigo"
+              [filter]="true"
+              [showClear]="true"
+              [style]="{ width: '210px' }"
+              placeholder="Todos"
+              [appendTo]="'body'"
+              [maxSelectedLabels]="1"
+              selectedItemsLabel="{0} estados"
+            >
+              <ng-template let-estado pTemplate="item">
+                <div>({{ estado.codigo }}) - {{ estado.descripcion }}</div>
+              </ng-template>
+            </p-multiSelect>
+            <label for="estadosMedidorVariacion">Estado Medidor (mes 2)</label>
           </span>
         }
 
@@ -577,6 +606,11 @@
                   <th>Est. Lect.</th>
                   <td>{{ descripcionEstado(cliente.estadolectura1) }}</td>
                   <td>{{ descripcionEstado(cliente.estadolectura2) }}</td>
+                </tr>
+                <tr>
+                  <th>Est. Medidor</th>
+                  <td>{{ cliente.estadomedidor1 || '-' }}</td>
+                  <td>{{ cliente.estadomedidor2 || '-' }}</td>
                 </tr>
               </tbody>
             </table>

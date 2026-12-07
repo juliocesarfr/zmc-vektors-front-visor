@@ -63,6 +63,7 @@ import { estaUsandoHerramientas } from "../../../shared/mapa/herramientas-medici
 import { MARCA_CAPA_RESALTADO } from "../../../shared/mapa/interaccion-gis";
 import { elementoPropioEn } from "../../../shared/mapa/elemento-bajo-cursor";
 import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
+import { ZonaDeClientes, ZonasDeClientesService } from "../../../core/gis/zonas-de-clientes.service";
 import { ControladorMapaGis } from "../../../shared/mapa/controlador-mapa-gis";
 import { PanelesMapaGisComponent } from "../../../shared/components/paneles-mapa-gis/paneles-mapa-gis.component";
 import { ColumnaListado, FilaListado, direccionDe } from "../../../shared/utils/listado-excel";
@@ -101,6 +102,8 @@ const COLUMNAS_TABLA_PADRON: ColumnaListado[] = [
   { campo: "tiposervicio", titulo: "Tipo de servicio", anchoExcel: 18 },
   { campo: "tipousuario", titulo: "Tipo de usuario", anchoExcel: 20 },
   { campo: "consumo", titulo: "Consumo", anchoExcel: 10 },
+  { campo: "reservorio", titulo: "Reservorio", anchoExcel: 20 },
+  { campo: "distrito", titulo: "Distrito", anchoExcel: 22 },
 ];
 
 // Las mismas columnas del listado; los nombres de columna de un .dbf no pasan de 10 caracteres.
@@ -117,6 +120,8 @@ const COLUMNAS_SHAPE_PADRON: ColumnaShape[] = [
   { nombre: "estado", campo: "estadoservicio" },
   { nombre: "tipo_serv", campo: "tiposervicio" },
   { nombre: "consumo", campo: "consumo" },
+  { nombre: "reservorio", campo: "reservorio" },
+  { nombre: "distrito", campo: "distrito" },
 ];
 
 @Component({
@@ -152,6 +157,7 @@ export class PadronDeClientesComponent
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
   private readonly descargaShapeGis = inject(DescargaShapeGisService);
   private readonly excelService = inject(ExcelService);
+  private readonly zonasDeClientesService = inject(ZonasDeClientesService);
   private readonly router = inject(Router);
   controladorGis?: ControladorMapaGis;
   private readonly estilos = new MapEstilosFactory();
@@ -201,6 +207,10 @@ export class PadronDeClientesComponent
   listaUrbanizaciones: any[] = [];
   listaActividades: any[] = [];
   listaTipoUsuario: any[] = [];
+  private reservorios: ZonaDeClientes[] = [];
+  private distritos: ZonaDeClientes[] = [];
+  listaReservorios: ZonaDeClientes[] = [];
+  listaDistritos: ZonaDeClientes[] = [];
 
   selectedCiclo: any = null;
   selectedSucursal: any = null;
@@ -211,6 +221,8 @@ export class PadronDeClientesComponent
   selectedUrbanizacion: any = null;
   selectedActividad: any = null;
   selectedTipoUsuario: any = null;
+  selectedReservorio = "ALL";
+  selectedDistrito = "ALL";
 
   mostrarSearchPanel = false;
   searchCodCliente = "";
@@ -246,6 +258,14 @@ export class PadronDeClientesComponent
   ngOnInit(): void {
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
     this.crearMapa();
+
+    forkJoin([this.zonasDeClientesService.reservorios(), this.zonasDeClientesService.distritos()])
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(([reservorios, distritos]) => {
+        this.reservorios = reservorios;
+        this.distritos = distritos;
+        this.cargarZonasDeLaSucursal();
+      });
 
     forkJoin({
       ciclos: this.consulGenericService
@@ -355,6 +375,8 @@ export class PadronDeClientesComponent
     this.listaTarifas = [];
     this.listaUrbanizaciones = [];
 
+    this.cargarZonasDeLaSucursal();
+
     if (!this.selectedSucursal) return;
 
     const sucursalCode = this.selectedSucursal.codsuc;
@@ -420,6 +442,33 @@ export class PadronDeClientesComponent
         },
         error: (err) => console.error("Error al cargar urbanizaciones:", err),
       });
+  }
+
+  // El código del reservorio se repite entre sucursales: solo se ofrecen los de la elegida.
+  private cargarZonasDeLaSucursal(): void {
+    this.selectedReservorio = "ALL";
+    this.selectedDistrito = "ALL";
+    this.listaReservorios = this.opcionesDeZona(this.reservorios, "SIN RESERVORIO");
+    this.listaDistritos = this.opcionesDeZona(this.distritos, "SIN DISTRITO");
+  }
+
+  private opcionesDeZona(zonas: ZonaDeClientes[], sinZona: string): ZonaDeClientes[] {
+    const codsuc = this.selectedSucursal?.codsuc ?? "";
+    const propias = zonas.filter((zona) => zona.codsuc === codsuc);
+    if (propias.length === 0) return [];
+    return [
+      { codsuc, codigo: "ALL", descripcion: "TODOS" },
+      ...propias,
+      { codsuc, codigo: "SIN", descripcion: sinZona },
+    ];
+  }
+
+  getDescReservorio(): string {
+    return this.listaReservorios.find((zona) => zona.codigo === this.selectedReservorio)?.descripcion ?? "TODOS";
+  }
+
+  getDescDistrito(): string {
+    return this.listaDistritos.find((zona) => zona.codigo === this.selectedDistrito)?.descripcion ?? "TODOS";
   }
 
   getDescEstadoServicio(): string {
@@ -500,6 +549,8 @@ export class PadronDeClientesComponent
       urbani: toNull(this.selectedUrbanizacion),
       tipousuario: toNull(this.selectedTipoUsuario),
       actividad: toNull(this.selectedActividad),
+      reservorio: toNull(this.selectedReservorio),
+      distrito: toNull(this.selectedDistrito),
     };
 
     this.catastroService

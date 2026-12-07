@@ -30,6 +30,9 @@ export const TIPOS_PROMEDIO = [
   { descripcion: "PROMEDIADO", codigo: "2" },
 ];
 
+/** Opciones del filtro: el código vacío no filtra. */
+export const OPCIONES_TIPO_PROMEDIO = [{ descripcion: "TODOS", codigo: "" }, ...TIPOS_PROMEDIO];
+
 /** Tipos de recepción de las fotos que toma el lecturista. */
 export const TIPOS_RECEPCION_FOTOS_LECTURA = [
   "000", "050", "046", "045", "044", "043", "042",

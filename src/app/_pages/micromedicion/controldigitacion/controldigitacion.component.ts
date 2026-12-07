@@ -61,6 +61,7 @@ import {
 } from "../../../shared/constantes/colores-mapa";
 import {
   LISTA_MESES,
+  OPCIONES_TIPO_PROMEDIO,
   TIPOS_PROMEDIO,
   TIPOS_RECEPCION_FOTOS_LECTURA,
   SECTOR_TODOS,
@@ -125,6 +126,8 @@ import {
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
 import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
+import { EstadosMedidorService } from "../../../core/gis/estados-medidor.service";
+import { EstadoMedidor } from "@host/_models/vektors/EstadoMedidor";
 /** Qué ficha muestra el popup según la capa en que se hizo clic. */
 type TipoPopup = "lectura" | "agua" | "alcantarillado";
 
@@ -144,6 +147,7 @@ const COLUMNAS_TABLA_LECTURAS: ColumnaListado[] = [
     titulo: "Estado de lectura",
     anchoExcel: 24,
   },
+  { campo: "estadomedidor", titulo: "Estado del medidor", anchoExcel: 28 },
   { campo: "inspector", titulo: "Inspector", anchoExcel: 30 },
 ];
 
@@ -184,6 +188,7 @@ export class ControldigitacionComponent
   private readonly sucursalCambiada = new Subject<void>();
   private readonly gis = inject(GisConfigService);
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
+  private readonly estadosMedidorService = inject(EstadosMedidorService);
   controladorGis?: ControladorMapaGis;
   private readonly estilos = new MapEstilosFactory();
   private detenerObservadorMapa?: () => void;
@@ -244,6 +249,8 @@ export class ControldigitacionComponent
   selectedSucursal: any = null;
   selectedSector: SectorCiclo | null = null; // '%' = todos
   selectedEstados: string[] = [];
+  listaEstadosMedidor: EstadoMedidor[] = [];
+  selectedEstadosMedidor: string[] = [];
   selectedAnio = "";
   selectedMes = "";
   consumoInicial: number | null = null;
@@ -254,7 +261,7 @@ export class ControldigitacionComponent
   resultadoBusquedaJson: RegistroLectura[] | null = null;
 
   readonly listaMeses = LISTA_MESES;
-  readonly tiposPromedio = TIPOS_PROMEDIO;
+  readonly tiposPromedio = OPCIONES_TIPO_PROMEDIO;
   readonly listaYear: { anio: string }[] = Array.from(
     { length: 6 },
     (_, i) => ({
@@ -315,6 +322,10 @@ export class ControldigitacionComponent
 
   ngOnInit(): void {
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
+    this.estadosMedidorService
+      .listar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((estados) => (this.listaEstadosMedidor = estados));
 
     this.aperturaService
       .getCiclos()
@@ -552,7 +563,16 @@ export class ControldigitacionComponent
       consumoini: this.consumoInicial,
       consumofin: this.consumoFinal,
       tipopromedio: this.selectedTipoPromedio?.codigo ?? "",
+      estadomedidor: (this.selectedEstadosMedidor || []).join(","),
     };
+  }
+
+  private nombresEstadosMedidor(): string {
+    if (!this.selectedEstadosMedidor?.length) return "TODOS";
+    return this.listaEstadosMedidor
+      .filter((estado) => this.selectedEstadosMedidor.includes(estado.codigo))
+      .map((estado) => estado.descripcion)
+      .join(", ");
   }
 
   private filtrosBasicosValidos(): boolean {
@@ -627,6 +647,7 @@ export class ControldigitacionComponent
     const def = this.sectorPorDefecto();
     this.selectedSector = def;
     this.selectedEstados = [];
+    this.selectedEstadosMedidor = [];
     this.consumoInicial = null;
     this.consumoFinal = null;
     this.selectedTipoPromedio = TIPOS_PROMEDIO[0];

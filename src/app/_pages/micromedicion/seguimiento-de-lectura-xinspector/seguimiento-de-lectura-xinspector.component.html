@@ -60,6 +60,11 @@
               <i class="pi pi-user"></i> {{ selectedInspector?.names }}
             </span>
           }
+          @if (selectedEstadosMedidor?.length > 0) {
+            <span class="filtro-chip estado">
+              <i class="pi pi-gauge"></i> {{ selectedEstadosMedidor.length }} est. medidor
+            </span>
+          }
         </div>
       }
 
@@ -192,6 +197,30 @@
             </ng-template>
           </p-select>
           <label>Inspector</label>
+        </span>
+      }
+
+      @if (selectedSucursal && listaEstadosMedidor.length > 0) {
+        <span class="p-float-label">
+          <p-multiSelect
+            inputId="estadosMedidorSeguimiento"
+            [options]="listaEstadosMedidor"
+            [(ngModel)]="selectedEstadosMedidor"
+            optionLabel="descripcion"
+            optionValue="codigo"
+            [filter]="true"
+            [showClear]="true"
+            [style]="{ width: '210px' }"
+            placeholder="Todos"
+            [appendTo]="'body'"
+            [maxSelectedLabels]="1"
+            selectedItemsLabel="{0} estados"
+          >
+            <ng-template let-estado pTemplate="item">
+              <div>({{ estado.codigo }}) - {{ estado.descripcion }}</div>
+            </ng-template>
+          </p-multiSelect>
+          <label for="estadosMedidorSeguimiento">Estado Medidor</label>
         </span>
       }
 
@@ -481,6 +510,10 @@
           <div class="sp-row">
             <span class="sp-label">Estado lectura</span>
             <span class="sp-val">{{ registroSeleccionado['estadolectura'] || '-' }}</span>
+          </div>
+          <div class="sp-row">
+            <span class="sp-label">Estado medidor</span>
+            <span class="sp-val">{{ registroSeleccionado['estadomedidor'] || '-' }}</span>
           </div>
           <div class="sp-row" [class.alerta]="registroSeleccionado['_lejos']">
             <span class="sp-label">Distancia predio → toma</span>

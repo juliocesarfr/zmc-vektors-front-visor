@@ -160,6 +160,8 @@ export interface CiudadGis {
   sede: { codsede: string; nombre: string };
   /** Capas técnicas que solo tiene esta ciudad: se ven únicamente al entrar por su sistema. */
   capasTecnicas?: CapasTecnicasGis;
+  /** Reemplazan a las `ortofotos` de la EPS mientras se trabaja en esta ciudad. */
+  ortofotos?: OrtofotoGis[];
   /** Reemplaza a `zonaTrabajo` de la EPS mientras se trabaja en esta ciudad. */
   zonaTrabajo: ZonaTrabajoGis;
 }

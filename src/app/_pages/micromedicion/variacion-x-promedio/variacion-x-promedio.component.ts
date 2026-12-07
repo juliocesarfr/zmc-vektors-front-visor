@@ -51,7 +51,7 @@ import { FiltroVariacionPromedio, VariacionPromedio } from "@host/_models/vektor
 import { CapaConsultable, ConsultaCapasGisService, GisConfigService } from "../../../core/gis";
 import { volverAlMainGeoreferencia } from "../../../shared/utils/navegacion.utils";
 import { ORIGENES_COORDENADA } from "../../../shared/constantes/coordenadas";
-import { LISTA_MESES, SECTOR_TODOS, TIPOS_PROMEDIO, TIPOS_RECEPCION_FOTOS_LECTURA } from "../../../shared/constantes/lecturas";
+import { LISTA_MESES, SECTOR_TODOS, OPCIONES_TIPO_PROMEDIO, TIPOS_PROMEDIO, TIPOS_RECEPCION_FOTOS_LECTURA } from "../../../shared/constantes/lecturas";
 import { formatoFechaCorta, rangoFotosRecientes } from "../../../shared/utils/fechas.utils";
 import { VisorImagenesComponent } from "../../../shared/components/visor-imagenes/visor-imagenes.component";
 import { observarTamanoMapa } from "../../../shared/mapa/observar-tamano-mapa";
@@ -86,6 +86,8 @@ import {
 import { FotosFichaClienteComponent } from "../../../shared/components/fotos-ficha-cliente/fotos-ficha-cliente.component";
 import { elementoEnPixel } from "../../../shared/mapa/elemento-bajo-cursor";
 import { elegirElementoEnPixel } from "../../../shared/mapa/elegir-elemento-en-pixel";
+import { EstadosMedidorService } from "../../../core/gis/estados-medidor.service";
+import { EstadoMedidor } from "@host/_models/vektors/EstadoMedidor";
 const TODOS = "ALL";
 
 const COLUMNAS_VARIACION: ColumnaListado[] = [
@@ -102,6 +104,7 @@ const COLUMNAS_VARIACION: ColumnaListado[] = [
   { campo: "variacion", titulo: "Variación %", anchoExcel: 11 },
   { campo: "resultado", titulo: "Resultado", anchoExcel: 14 },
   { campo: "estado", titulo: "Estado de lectura", anchoExcel: 26 },
+  { campo: "estadomedidor", titulo: "Estado del medidor", anchoExcel: 28 },
   { campo: "tipoDePromedio", titulo: "Tipo de promedio", anchoExcel: 16 },
 ];
 
@@ -131,6 +134,7 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
   private readonly router = inject(Router);
   private readonly gis = inject(GisConfigService);
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
+  private readonly estadosMedidorService = inject(EstadosMedidorService);
   private readonly aperturaService = inject(AperturaMicromedicionService);
   private readonly sucursalesService = inject(SucursalesService);
   private readonly sectoresService = inject(SectoresCicloService);
@@ -186,7 +190,7 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
   /** Se marcan en rojo los campos obligatorios recién al intentar buscar. */
   intentoBuscar = false;
 
-  readonly tiposPromedio = TIPOS_PROMEDIO;
+  readonly tiposPromedio = OPCIONES_TIPO_PROMEDIO;
   dataCiclos: any[] = [];
   listaSucursales: any[] = [];
   listaSectores: SectorCiclo[] = [];
@@ -198,6 +202,8 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
   mes = "";
   // Estos cuatro son los filtros de control de digitación.
   selectedEstados: string[] = [];
+  listaEstadosMedidor: EstadoMedidor[] = [];
+  selectedEstadosMedidor: string[] = [];
   selectedTipoPromedio: (typeof TIPOS_PROMEDIO)[number] | null = TIPOS_PROMEDIO[0];
   consumoInicial: number | null = null;
   consumoFinal: number | null = null;
@@ -234,6 +240,10 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
 
   ngOnInit(): void {
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
+    this.estadosMedidorService
+      .listar()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((estados) => (this.listaEstadosMedidor = estados));
     this.ponerPeriodoPorDefecto();
     this.crearMapa();
 
@@ -366,6 +376,7 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
       consumoini: this.consumoInicial,
       consumofin: this.consumoFinal,
       tipopromedio: this.selectedTipoPromedio?.codigo ?? "",
+      estadomedidor: (this.selectedEstadosMedidor || []).join(","),
       variacionini: this.variacionInicial,
       variacionfin: this.variacionFinal,
     };
@@ -400,6 +411,7 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
   limpiar(): void {
     this.selectedSector = SECTOR_TODOS;
     this.selectedEstados = [];
+    this.selectedEstadosMedidor = [];
     this.selectedTipoPromedio = TIPOS_PROMEDIO[0];
     this.consumoInicial = null;
     this.consumoFinal = null;
@@ -850,6 +862,14 @@ export class VariacionXPromedioComponent implements OnInit, AfterViewInit, OnDes
       estado: this.descripcionEstado(registro.estadolectura),
       tipoDePromedio: this.descripcionTipoPromedio(registro.tipopromedio),
     };
+  }
+
+  private nombresEstadosMedidor(): string {
+    if (!this.selectedEstadosMedidor?.length) return "TODOS";
+    return this.listaEstadosMedidor
+      .filter((estado) => this.selectedEstadosMedidor.includes(estado.codigo))
+      .map((estado) => estado.descripcion)
+      .join(", ");
   }
 
   private subcabeceraReporte(): string[] {
