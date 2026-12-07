@@ -13,6 +13,7 @@ export const PROYECCIONES_POR_DEFECTO: GisProyeccionesConfig = {
 
 // Yurimaguas e Iquitos son la misma EPS (004) en servidores distintos, cada uno con su GeoServer:
 // al compilar el frontend que se sube al servidor de Iquitos se cambia esta constante a "IQUITOS".
+
 type SedeEps004 = 'YURIMAGUAS' | 'IQUITOS';
 const SEDE_004 = 'IQUITOS' as SedeEps004;
 
@@ -178,9 +179,17 @@ const EPS_004_IQUITOS: GisEpsConfig = {
     },
   ],
   etiquetas: {
-    fichaAgua: 'Conexiones de Agua',
-    fichaAlcantarillado: 'Conexiones de Alcantarillado',
-    tuberiasAgua: 'Red de Agua',
+    centroideFicha: "Usuarios",
+    fichaAgua: "Conexiones de Agua",
+    fichaAlcantarillado: "Conexiones de Alcantarillado",
+    tuberiasAgua: "Red de Agua",
+  },
+  estilosCapas: {
+    centroideFicha: {
+      forma: "punto",
+      color: "#16a34a",
+      campoEtiqueta: "suministro",
+    },
   },
   // Vuelo de dron de 2026 a 2,4 cm, convertido a GeoTIFF con teselas, JPEG y vistas reducidas (/opt/ortofotos/iquitos).
   ortofotos: [

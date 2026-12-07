@@ -13,14 +13,22 @@ import { FotosFichaClienteComponent } from "../fotos-ficha-cliente/fotos-ficha-c
 export class MapaPopupClienteComponent {
   @Input() clienteSeleccionado: any = null;
   @Input() mostrarBotonVerMas: boolean = false;
+  @Input() mostrarBotonImprimir: boolean = false;
+  @Input() imprimiendoPdf: boolean = false;
 
   @Output() onCerrar = new EventEmitter<void>();
   @Output() onVerStreetView = new EventEmitter<{lon: number, lat: number}>();
   @Output() onVerMasInfo = new EventEmitter<number>();
+  @Output() onImprimirPdf = new EventEmitter<void>();
 
   cerrarPopup(event: Event) {
     event.stopPropagation();
     this.onCerrar.emit();
+  }
+
+  imprimirPdf(event: Event) {
+    event.stopPropagation();
+    this.onImprimirPdf.emit();
   }
 
   abrirStreetView(event: Event) {

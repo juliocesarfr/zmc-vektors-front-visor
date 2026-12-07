@@ -247,7 +247,12 @@
   <ng-container map-summary>
     @if (totalClientes > 0) {
       <div class="cd-resumen">
-        <div class="card-resumen">
+        <div
+          class="card-resumen"
+          [class.descargable]="totalClientes > 0"
+          (click)="descargarClientes()"
+          title="Descargar en Excel todos los clientes"
+        >
           <span class="numero">{{ totalClientes }}</span>
           <span class="titulo">Clientes</span>
         </div>
@@ -271,8 +276,11 @@
   <ng-container map-popup>
     <app-mapa-popup-cliente
       [clienteSeleccionado]="clienteSeleccionado"
+      [mostrarBotonImprimir]="true"
+      [imprimiendoPdf]="estaGenerandoPdf"
       (onCerrar)="cerrarPopup()"
       (onVerStreetView)="abrirStreetView()"
+      (onImprimirPdf)="imprimirFichaCliente()"
     >
     </app-mapa-popup-cliente>
   </ng-container>

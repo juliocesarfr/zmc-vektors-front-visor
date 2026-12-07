@@ -159,8 +159,11 @@ export class FacturacionClientesSeguimientoComercialComponent implements OnInit 
     subcabecera: () => [
       `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
       `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-      `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
+      `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
       `Periodo: ${this.selectedMes}/${this.selectedAnio}`,
+      `Estado Servicio: ${this.getDescEstadoServicio()}`,
+      `Tipo Servicio: ${this.getDescTipoServicio()}`,
+      `Categoría: ${this.getDescTarifa() || "TODOS"}`,
     ],
   };
 
@@ -174,6 +177,23 @@ export class FacturacionClientesSeguimientoComercialComponent implements OnInit 
 
   toggleFiltros(): void {
     this.filtrosVisible = !this.filtrosVisible;
+  }
+
+  get estaGenerandoPdf(): boolean {
+    return this.visor?.estaGenerandoPdf ?? false;
+  }
+
+  imprimirFichaCliente(): void {
+    if (!this.clienteSeleccionado) return;
+    void this.visor?.descargarPdfCliente(this.clienteSeleccionado);
+  }
+
+  async descargarClientes(): Promise<void> {
+    if (this.totalClientes === 0) return;
+    const cantidad = await (this.visor?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} clientes exportados.`);
+    }
   }
 
   async descargarSinCoordenadas(): Promise<void> {

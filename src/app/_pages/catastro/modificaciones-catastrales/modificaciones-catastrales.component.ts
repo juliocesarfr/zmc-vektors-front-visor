@@ -740,8 +740,9 @@ export class ModificacionesCatastralesComponent
         subcabecera: () => [
           `Tipo: ${this.tipoCargado.descripcion}`,
           `Periodo: ${this.getDescMes()} ${this.selectedAnio}`,
+          `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
           `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-          `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
+          `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
         ],
         excelService: this.excelService,
       },
@@ -931,6 +932,15 @@ export class ModificacionesCatastralesComponent
   // El backend responde 200 con success=false y el detalle en mensaje (p. ej. error SQL de la base GIS).
   private mensajeDeError(mensaje: string | undefined): string {
     return mensaje?.trim() || "Ocurrió un error al consultar las modificaciones catastrales";
+  }
+
+  /** Clic en la tarjeta "Clientes": Excel de todas las modificaciones cargadas. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalClientes === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} registros exportados.`);
+    }
   }
 
   /** Clic en la tarjeta "Sin Coord.": Excel de los clientes cargados que no se pintan en el mapa. */

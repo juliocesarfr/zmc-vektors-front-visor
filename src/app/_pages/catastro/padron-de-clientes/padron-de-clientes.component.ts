@@ -19,6 +19,7 @@ import { SelectModule } from "primeng/select";
 import { InputTextModule } from "primeng/inputtext";
 import { MessageService } from "primeng/api";
 import { CatastroService } from "@host/_servicios/vektors/catastro.service";
+import { FacturacionService } from "@host/_servicios/vektors/facturacion.service";
 import { ConsulGenericService } from "@host/_servicios/consultaGeneral/consul-generic.service";
 import { SucursalesService } from "@host/_servicios/seguridad/sucursales.service";
 import { SectoresCicloService } from "@host/_servicios/seguridad/sectores-ciclo.service";
@@ -27,7 +28,7 @@ import { UrbamaeService } from "@host/_servicios/catastro/urbamae.service";
 import { TipousuarioService } from "@host/_servicios/catastro/tipousuario.service";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { forkJoin, of, Subject } from "rxjs";
-import { catchError, takeUntil } from "rxjs/operators";
+import { catchError, finalize, switchMap, takeUntil } from "rxjs/operators";
 
 import OlMap from "ol/Map";
 import TileLayer from "ol/layer/Tile";
@@ -99,6 +100,7 @@ const COLUMNAS_TABLA_PADRON: ColumnaListado[] = [
   { campo: "actividad", titulo: "Actividad", anchoExcel: 22 },
   { campo: "estadoservicio", titulo: "Estado del servicio", anchoExcel: 18 },
   { campo: "tiposervicio", titulo: "Tipo de servicio", anchoExcel: 18 },
+  { campo: "tipousuario", titulo: "Tipo de usuario", anchoExcel: 20 },
   { campo: "consumo", titulo: "Consumo", anchoExcel: 10 },
   { campo: "reservorio", titulo: "Reservorio", anchoExcel: 20 },
   { campo: "distrito", titulo: "Distrito", anchoExcel: 22 },
@@ -148,7 +150,10 @@ export class PadronDeClientesComponent
 
   private readonly cicloCambiado = new Subject<void>();
   private readonly sucursalCambiada = new Subject<void>();
+  private readonly busquedaIniciada = new Subject<void>();
+  private promesaTiposUsuario?: Promise<void>;
   private readonly gis = inject(GisConfigService);
+  private readonly facturacionService = inject(FacturacionService);
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
   private readonly descargaShapeGis = inject(DescargaShapeGisService);
   private readonly excelService = inject(ExcelService);
@@ -528,6 +533,8 @@ export class PadronDeClientesComponent
       return;
     }
 
+    this.busquedaIniciada.next();
+    this.promesaTiposUsuario = undefined;
     this.cargando = true;
     const toNull = (val: any, key?: string) =>
       !val || val === "ALL" ? null : val;
@@ -548,7 +555,7 @@ export class PadronDeClientesComponent
 
     this.catastroService
       .listarPadronActividad(filtro)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntil(this.busquedaIniciada), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (response) => {
           this.cargando = false;
@@ -562,6 +569,8 @@ export class PadronDeClientesComponent
           if (response.data && response.data.length > 0) {
             this.resultadoBusquedaJson = response.data;
             this.actualizarCapasComerciales();
+            this.enriquecerTiposUsuario(filtro, response.data);
+            this.enriquecerConsumos(filtro, response.data);
           } else {
             this.resultadoBusquedaJson = [];
             this.limpiarCapas();
@@ -587,6 +596,8 @@ export class PadronDeClientesComponent
   }
 
   limpiar(): void {
+    this.busquedaIniciada.next();
+    this.promesaTiposUsuario = undefined;
     this.selectedCiclo = this.dataCiclos[1] || this.dataCiclos[0];
     this.onCicloChange();
     this.selectedEstadoServicio = "ALL";
@@ -808,6 +819,36 @@ export class PadronDeClientesComponent
             this.resultadoBusquedaJson = [response.data];
             this.searchCodCliente = "";
             this.actualizarCapasComerciales(false);
+            if (!this.getTipoUsuarioName(response.data) || !this.consumoPositivo(response.data["consumo"])) {
+              const codsuc = this.selectedSucursal.codsuc;
+              const registro = response.data as Record<string, unknown>;
+              const carga = new Promise<void>((resolve) => {
+                this.catastroService
+                  .buscarClienteCatastro({ codsuc, codcliente: Number(query) })
+                  .pipe(
+                    catchError(() => of(null)),
+                    takeUntilDestroyed(this.destroyRef),
+                    finalize(resolve),
+                  )
+                  .subscribe((catResp) => {
+                    const cat = catResp?.data?.[0];
+                    if (!cat) return;
+                    let actualizado = false;
+                    const codigo = cat.tipousuario?.trim();
+                    if (codigo && !this.getTipoUsuarioName(registro)) {
+                      registro["tipousuario"] = codigo;
+                      actualizado = true;
+                    }
+                    const consumo = this.extraerConsumo(cat as unknown as Record<string, unknown>);
+                    if (consumo !== undefined && !this.consumoPositivo(registro["consumo"])) {
+                      registro["consumo"] = consumo;
+                      actualizado = true;
+                    }
+                    if (actualizado) this.controladorGis?.refrescarListado();
+                  });
+              });
+              this.registrarEnriquecimiento(carga);
+            }
 
             const coord = extraerCoordenada(
               response.data,
@@ -931,9 +972,13 @@ export class PadronDeClientesComponent
         subcabecera: () => [
           `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
           `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-          `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
-          `Reservorio: ${this.getDescReservorio()}`,
-          `Distrito: ${this.getDescDistrito()}`,
+          `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
+          `Estado Servicio: ${this.getDescEstadoServicio()}`,
+          `Tipo Servicio: ${this.getDescTipoServicio()}`,
+          `Categoría: ${this.getDescTarifa()}`,
+          `Urbanización: ${this.getDescUrbanizacion()}`,
+          `Tipo Actividad: ${this.getDescActividad()}`,
+          `Tipo de Usuario: ${this.getDescTipoUsuario()}`,
         ],
         excelService: this.excelService,
       },
@@ -991,7 +1036,211 @@ export class PadronDeClientesComponent
   private aFilaTabla(registro: Record<string, unknown>): FilaListado {
     const direccion = direccionDe(registro);
     const catetar = String(registro["catetar"] ?? "");
-    return { ...registro, direccion, tarifa: this.getTarifaName(catetar) || catetar };
+    const tipousuario = this.getTipoUsuarioName(registro);
+    return { ...registro, direccion, tarifa: this.getTarifaName(catetar) || catetar, tipousuario };
+  }
+
+  private getTipoUsuarioName(registro: Record<string, unknown>): string | undefined {
+    const porClave = new Map<string, string>();
+    for (const [clave, valor] of Object.entries(registro)) {
+      if (valor === null || valor === undefined) continue;
+      const texto = String(valor).trim();
+      if (texto !== "") porClave.set(clave.toLowerCase().replace(/_/g, ""), texto);
+    }
+
+    for (const claveDesc of [
+      "destipousuario",
+      "desctipousuario",
+      "descripciontipousuario",
+      "nombretipousuario",
+      "destipousu",
+      "desctipousu",
+    ]) {
+      const desc = porClave.get(claveDesc);
+      if (desc) return desc;
+    }
+
+    const codigo =
+      porClave.get("tipousuario") ??
+      porClave.get("codtipousuario") ??
+      porClave.get("tipousu") ??
+      porClave.get("codtipousu");
+    if (!codigo) return undefined;
+
+    const tipo = this.listaTipoUsuario?.find(
+      (t) => t.tipousuario !== "ALL" && String(t.tipousuario ?? "").trim() === codigo,
+    );
+    return tipo?.descripcion || codigo;
+  }
+
+  /**
+   * El SP `clientes/listar` filtra por `tipousuario` en base de datos, pero no devuelve esa columna en cada fila.
+   * Completa el dato sobre cada registro independientemente de si el filtro quedó en "TODOS".
+   */
+  private enriquecerTiposUsuario(
+    filtroBase: FiltroPadronClientesTipoActividadRequest,
+    registros: Record<string, unknown>[],
+  ): void {
+    if (registros.some((r) => Boolean(this.getTipoUsuarioName(r)))) return;
+
+    if (filtroBase.tipousuario) {
+      const desc =
+        this.listaTipoUsuario?.find(
+          (t) => String(t.tipousuario ?? "").trim() === filtroBase.tipousuario,
+        )?.descripcion || filtroBase.tipousuario;
+      for (const registro of registros) {
+        registro["tipousuario"] = desc;
+      }
+      this.controladorGis?.refrescarListado();
+      return;
+    }
+
+    const tiposReales = (this.listaTipoUsuario ?? []).filter(
+      (t) => t.tipousuario && t.tipousuario !== "ALL",
+    );
+    if (tiposReales.length === 0) return;
+
+    const peticiones = tiposReales.map((tipo) =>
+      this.catastroService
+        .listarPadronActividad({ ...filtroBase, tipousuario: tipo.tipousuario })
+        .pipe(catchError(() => of(null))),
+    );
+
+    const carga = new Promise<void>((resolve) => {
+      forkJoin(peticiones)
+        .pipe(
+          takeUntil(this.busquedaIniciada),
+          takeUntilDestroyed(this.destroyRef),
+          finalize(resolve),
+        )
+        .subscribe((respuestas) => {
+          const porCliente = new Map<string, string>();
+          respuestas.forEach((resp, idx) => {
+            const tipo = tiposReales[idx];
+            const desc = tipo.descripcion || tipo.tipousuario;
+            for (const item of resp?.data ?? []) {
+              const cod = String(item?.codcliente ?? "").trim();
+              if (cod && !porCliente.has(cod)) porCliente.set(cod, desc);
+            }
+          });
+          for (const registro of registros) {
+            if (this.getTipoUsuarioName(registro)) continue;
+            const cod = String(registro["codcliente"] ?? "").trim();
+            const desc = porCliente.get(cod);
+            if (desc) registro["tipousuario"] = desc;
+          }
+          this.controladorGis?.refrescarListado();
+        });
+    });
+    this.registrarEnriquecimiento(carga);
+  }
+
+  /**
+   * Si `clientes/listar` llega sin consumos positivos, consulta seguimiento comercial
+   * (periodo actual y, si viene vacío, mes anterior) para completar `consumo` por cliente.
+   */
+  private enriquecerConsumos(
+    filtroBase: FiltroPadronClientesTipoActividadRequest,
+    registros: Record<string, unknown>[],
+  ): void {
+    if (registros.some((r) => this.consumoPositivo(r["consumo"]))) return;
+
+    const toPercent = (v: string | null | undefined) => (v && v !== "ALL" ? v : "%");
+    const hoy = new Date();
+    const periodoActual = {
+      anio: String(hoy.getFullYear()),
+      mes: String(hoy.getMonth() + 1).padStart(2, "0"),
+    };
+    const mesAnteriorFecha = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+    const periodoAnterior = {
+      anio: String(mesAnteriorFecha.getFullYear()),
+      mes: String(mesAnteriorFecha.getMonth() + 1).padStart(2, "0"),
+    };
+
+    const base = {
+      codciclo: toPercent(filtroBase.codciclo),
+      codsuc: toPercent(filtroBase.codsuc),
+      codsector: toPercent(filtroBase.codsector),
+      codest: toPercent(filtroBase.estservicio),
+      tipserv: toPercent(filtroBase.tiposervicio),
+      catet: toPercent(filtroBase.catetar),
+    };
+
+    const carga = new Promise<void>((resolve) => {
+      this.facturacionService
+        .listarFacturacionSeguimientoComercial({ ...base, ...periodoActual })
+        .pipe(
+          catchError(() => of(null)),
+          switchMap((resp) => {
+            const tieneDatos = (resp?.data ?? []).some(
+              (item) => this.extraerConsumo(item) !== undefined,
+            );
+            return tieneDatos
+              ? of(resp)
+              : this.facturacionService
+                  .listarFacturacionSeguimientoComercial({ ...base, ...periodoAnterior })
+                  .pipe(catchError(() => of(null)));
+          }),
+          takeUntil(this.busquedaIniciada),
+          takeUntilDestroyed(this.destroyRef),
+          finalize(resolve),
+        )
+        .subscribe((resp) => {
+          const porCliente = new Map<string, number>();
+          for (const item of resp?.data ?? []) {
+            const cod = String(item?.codcliente ?? "").trim();
+            const valor = this.extraerConsumo(item);
+            if (cod && valor !== undefined && !porCliente.has(cod)) {
+              porCliente.set(cod, valor);
+            }
+          }
+          if (porCliente.size === 0) return;
+
+          let actualizado = false;
+          for (const registro of registros) {
+            if (this.consumoPositivo(registro["consumo"])) continue;
+            const cod = String(registro["codcliente"] ?? "").trim();
+            const valor = porCliente.get(cod);
+            if (valor !== undefined) {
+              registro["consumo"] = valor;
+              actualizado = true;
+            }
+          }
+          if (actualizado) this.controladorGis?.refrescarListado();
+        });
+    });
+    this.registrarEnriquecimiento(carga);
+  }
+
+  private registrarEnriquecimiento(carga: Promise<void>): void {
+    this.promesaTiposUsuario = this.promesaTiposUsuario
+      ? Promise.all([this.promesaTiposUsuario, carga]).then(() => undefined)
+      : carga;
+  }
+
+  private consumoPositivo(valor: unknown): boolean {
+    if (valor === null || valor === undefined || valor === "") return false;
+    const n = Number(valor);
+    return Number.isFinite(n) && n > 0;
+  }
+
+  private extraerConsumo(item: Record<string, unknown> | null | undefined): number | undefined {
+    if (!item) return undefined;
+    const c = Number(item["consumo"]);
+    const cf = Number(item["consumofac"]);
+    if (item["consumo"] !== null && item["consumo"] !== undefined && item["consumo"] !== "" && Number.isFinite(c) && c > 0) {
+      return c;
+    }
+    if (item["consumofac"] !== null && item["consumofac"] !== undefined && item["consumofac"] !== "" && Number.isFinite(cf) && cf > 0) {
+      return cf;
+    }
+    if (item["consumo"] !== null && item["consumo"] !== undefined && item["consumo"] !== "" && Number.isFinite(c)) {
+      return c;
+    }
+    if (item["consumofac"] !== null && item["consumofac"] !== undefined && item["consumofac"] !== "" && Number.isFinite(cf)) {
+      return cf;
+    }
+    return undefined;
   }
 
   ubicarFilaEnMapa(fila: FilaListado): void {
@@ -1120,9 +1369,26 @@ export class PadronDeClientesComponent
     return mensaje?.trim() || "Ocurrió un error al consultar el padrón de clientes";
   }
 
+  /** Clic en la tarjeta "Clientes": Excel de todos los clientes cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalClientes === 0) return;
+    await this.promesaTiposUsuario;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} clientes exportados.`);
+    }
+  }
+
+  /** Imprime el reporte ficha individual del cliente abierto en el popup. */
+  imprimirFichaCliente(): void {
+    if (!this.clienteSeleccionado) return;
+    void this.controladorGis?.descargarPdfCliente(this.clienteSeleccionado);
+  }
+
   /** Clic en la tarjeta "Sin Coord.": Excel de los clientes cargados que no se pintan en el mapa. */
   async descargarSinCoordenadas(): Promise<void> {
     if (this.totalSinCoordenadas === 0) return;
+    await this.promesaTiposUsuario;
     const cantidad = await (this.controladorGis?.descargarSinCoordenadas() ?? Promise.resolve(0));
     if (cantidad === 0) {
       this.avisar("info", "Aviso", "Todos los registros cargados tienen coordenadas.");

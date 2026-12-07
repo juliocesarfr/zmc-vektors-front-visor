@@ -870,6 +870,7 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
     return [
       `Sede: ${this.nombreSede()}`,
       `Sucursal: ${this.nombreSucursal()}`,
+      `CAR: ${this.nombreCar()}`,
       `Día de pago: ${this.fechaInicial.toLocaleDateString("es-PE")} al ${this.fechaFinal.toLocaleDateString("es-PE")}`,
     ];
   }
@@ -905,6 +906,12 @@ export class CoberturaXCarComponent implements OnInit, AfterViewInit, OnDestroy 
         sinCoordenadas: resumen.sinCoordenadas,
       })),
     });
+  }
+
+  async descargarClientes(): Promise<void> {
+    if (!this.cobertura?.totales.clientes) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) this.avisar("success", "Excel descargado", `${cantidad} clientes exportados.`);
   }
 
   async descargarSinCoordenadas(): Promise<void> {

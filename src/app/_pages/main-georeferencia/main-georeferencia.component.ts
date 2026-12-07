@@ -2009,6 +2009,24 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     };
   }
 
+  /** Imprime el reporte ficha individual del cliente abierto en el popup. */
+  imprimirFichaCliente(): void {
+    const registro = this.lecturaSeleccionada ?? this.datosClientePopup;
+    if (!registro) return;
+    const geom = this.featureSeleccionado?.getGeometry();
+    const coord =
+      (geom instanceof Point ? geom.getCoordinates() : undefined) ??
+      extraerCoordenada(registro, ORIGENES_COORDENADA.usuario) ??
+      extraerCoordenada(registro, ORIGENES_COORDENADA.agua) ??
+      extraerCoordenada(registro, ORIGENES_COORDENADA.predio) ??
+      this.coordenadaUltimoClic ??
+      undefined;
+    void this.controladorGis?.descargarPdfCliente(
+      { ...(this.datosClientePopup ?? {}), ...(this.lecturaSeleccionada ?? {}) } as Record<string, unknown>,
+      coord,
+    );
+  }
+
 }
 
 function normalizarTexto(texto: string): string {

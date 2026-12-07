@@ -367,9 +367,11 @@ export class ControldigitacionComponent
         subcabecera: () => [
           `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
           `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-          `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
+          `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
           `Periodo: ${this.selectedMes}/${this.selectedAnio}`,
-          `Estado del medidor: ${this.nombresEstadosMedidor()}`,
+          `Estados Lectura: ${this.selectedEstados.length ? this.selectedEstados.map((c) => this.getDescripcionEstadoLectura(c)).join(", ") : "TODOS"}`,
+          `Tipo Promedio: ${this.selectedTipoPromedio?.descripcion ?? "TODOS"}`,
+          `Consumo: ${this.consumoInicial != null || this.consumoFinal != null ? `${this.consumoInicial ?? 0} – ${this.consumoFinal ?? "∞"}` : "TODOS"}`,
         ],
         excelService: this.excelService,
       },
@@ -1432,6 +1434,15 @@ export class ControldigitacionComponent
       return;
     }
     abrirGoogleStreetView(lonLat);
+  }
+
+  /** Clic en la tarjeta "Lecturas": Excel de todos los registros cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalLecturas === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} registros exportados.`);
+    }
   }
 
   /** Clic en la tarjeta "Sin Coord.": Excel de los clientes cargados que no se pintan en el mapa. */

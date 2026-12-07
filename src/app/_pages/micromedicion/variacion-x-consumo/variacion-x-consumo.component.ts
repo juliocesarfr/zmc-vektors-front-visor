@@ -813,9 +813,12 @@ export class VariacionXConsumoComponent implements OnInit, AfterViewInit, OnDest
     return [
       `Ciclo: ${this.selectedCiclo?.descripcion ?? "-"}`,
       `Sucursal: ${this.selectedSucursal?.nombre ?? "-"}`,
-      `Sector: ${this.selectedSector?.descripcion ?? "-"}`,
-      `Periodo 1: ${this.periodoConsultado.periodo1} · Periodo 2: ${this.periodoConsultado.periodo2}`,
-      `Estado del medidor: ${this.nombresEstadosMedidor()}`,
+      `Sector: ${this.selectedSector?.descripcion ?? "TODOS"}`,
+      `Periodo 1: ${this.periodoConsultado.periodo1 || "-"}`,
+      `Periodo 2: ${this.periodoConsultado.periodo2 || "-"}`,
+      `Estados Lectura: ${this.selectedEstados.length ? this.selectedEstados.map((c) => this.descripcionEstado(c)).join(", ") : "TODOS"}`,
+      `Tipo Promedio: ${this.selectedTipoPromedio?.descripcion ?? "TODOS"}`,
+      `Consumo: ${this.consumoInicial != null || this.consumoFinal != null ? `${this.consumoInicial ?? 0} – ${this.consumoFinal ?? "∞"}` : "TODOS"}`,
     ];
   }
 
@@ -840,6 +843,12 @@ export class VariacionXConsumoComponent implements OnInit, AfterViewInit, OnDest
       columnas: COLUMNAS_VARIACION,
       filas: registros.map((registro) => this.aFila(registro)),
     });
+  }
+
+  async descargarClientes(): Promise<void> {
+    if (this.registros.length === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) this.avisar("success", "Excel descargado", `${cantidad} clientes exportados.`);
   }
 
   async descargarSinCoordenadas(): Promise<void> {

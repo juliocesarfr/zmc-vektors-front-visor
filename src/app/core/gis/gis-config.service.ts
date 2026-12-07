@@ -2,6 +2,7 @@ import { Injectable, inject } from "@angular/core";
 import { Observable, forkJoin, of } from "rxjs";
 import { catchError, map, shareReplay, tap } from "rxjs/operators";
 import { ConsulGenericService } from "@host/_servicios/consultaGeneral/consul-generic.service";
+import { ControlImgService } from "@host/_servicios/procesar-img/control-img.service";
 
 import {
   CapaGisId,
@@ -34,6 +35,7 @@ export interface CapaGisUi {
 @Injectable({ providedIn: "root" })
 export class GisConfigService {
   private readonly consulGenericService = inject(ConsulGenericService);
+  readonly controlImg = inject(ControlImgService);
 
   private peticion$?: Observable<GisEpsConfig>;
 

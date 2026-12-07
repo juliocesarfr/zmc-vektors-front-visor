@@ -158,7 +158,12 @@
     <!-- Tarjetas de resumen -->
     @if (total > 0) {
       <div class="cd-resumen">
-        <div class="card-resumen">
+        <div
+          class="card-resumen"
+          [class.descargable]="total > 0"
+          (click)="descargarClientes()"
+          title="Descargar en Excel todos los clientes"
+        >
           <span class="numero">{{ total }}</span>
           <span class="titulo">Total</span>
         </div>
@@ -390,21 +395,34 @@
                 />
                 UBICACIÓN
               </span>
-              <button
-                pButton
-                type="button"
-                class="p-button-outlined p-button-sm p-button-warning"
-                title="Ver en Google Street View"
-                (click)="abrirStreetView(corteSeleccionado)"
-                style="padding: 0.15rem 0.5rem; display: flex; align-items: center; gap: 0.4rem"
-              >
-                <img
-                  src="assets/images/img-georeferencia/google-street-view-icon.gif"
-                  style="height: 1.5rem"
-                  alt="Street View"
-                />
-                <span style="font-weight: 800; font-size: 10px">Ver en Maps</span>
-              </button>
+              <div style="display: flex; align-items: center; gap: 0.35rem">
+                <button
+                  pButton
+                  type="button"
+                  class="p-button-outlined p-button-sm p-button-danger"
+                  [icon]="controladorGis?.estaGenerandoPdf ? 'pi pi-spin pi-spinner' : 'pi pi-file-pdf'"
+                  [label]="controladorGis?.estaGenerandoPdf ? 'PDF…' : 'Imprimir'"
+                  [disabled]="controladorGis?.estaGenerandoPdf"
+                  title="Imprimir ficha del cliente (PDF)"
+                  (click)="controladorGis?.descargarPdfCliente($any(corteSeleccionado))"
+                  style="padding: 0.15rem 0.5rem"
+                ></button>
+                <button
+                  pButton
+                  type="button"
+                  class="p-button-outlined p-button-sm p-button-warning"
+                  title="Ver en Google Street View"
+                  (click)="abrirStreetView(corteSeleccionado)"
+                  style="padding: 0.15rem 0.5rem; display: flex; align-items: center; gap: 0.4rem"
+                >
+                  <img
+                    src="assets/images/img-georeferencia/google-street-view-icon.gif"
+                    style="height: 1.5rem"
+                    alt="Street View"
+                  />
+                  <span style="font-weight: 800; font-size: 10px">Ver en Maps</span>
+                </button>
+              </div>
             </div>
             <div class="up-grid grid-3">
               <div class="up-cell">

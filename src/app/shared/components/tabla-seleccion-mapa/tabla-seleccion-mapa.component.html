@@ -126,6 +126,7 @@
       >
         <ng-template pTemplate="header" let-columnas>
           <tr>
+            <th class="ts-col-indice">N°</th>
             @for (columna of columnas; track columna) {
               <th [pSortableColumn]="columna.campo">
                 <span class="ts-th"
@@ -135,8 +136,9 @@
             }
           </tr>
         </ng-template>
-        <ng-template pTemplate="body" let-fila let-columnas="columns">
+        <ng-template pTemplate="body" let-fila let-columnas="columns" let-rowIndex="rowIndex">
           <tr class="ts-fila" (click)="filaElegida.emit(fila)" title="Ubicar en el mapa">
+            <td class="ts-col-indice">{{ rowIndex + 1 }}</td>
             @for (columna of columnas; track columna) {
               <td>{{ fila[columna.campo] ?? '' }}</td>
             }
@@ -144,7 +146,7 @@
         </ng-template>
         <ng-template pTemplate="emptymessage" let-columnas>
           <tr>
-            <td [attr.colspan]="columnas.length" class="ts-vacio">
+            <td [attr.colspan]="columnas.length + 1" class="ts-vacio">
               {{
                 filas.length === 0
                   ? 'No hay clientes en el dibujo.'

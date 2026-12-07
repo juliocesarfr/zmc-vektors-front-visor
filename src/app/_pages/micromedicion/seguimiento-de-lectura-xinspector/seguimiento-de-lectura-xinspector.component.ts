@@ -1064,6 +1064,15 @@ export class SeguimientoDeLecturaXinspectorComponent
     return geometria instanceof Point ? geometria.getCoordinates() : null;
   }
 
+  /** Clic en la tarjeta "Lecturas": Excel de todos los registros cargados. */
+  async descargarClientes(): Promise<void> {
+    if (this.totalRegistros === 0) return;
+    const cantidad = await (this.controladorGis?.descargarTodos() ?? Promise.resolve(0));
+    if (cantidad > 0) {
+      this.avisar("success", "Excel descargado", `${cantidad} registros exportados.`);
+    }
+  }
+
   private avisar(
     severity: "success" | "info" | "warn" | "error",
     summary: string,
