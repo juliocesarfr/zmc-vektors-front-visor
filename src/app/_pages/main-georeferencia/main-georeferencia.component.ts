@@ -720,7 +720,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
           const detalle =
             err?.message ||
             "No se pudo consultar el servicio de OpenStreetMap. Verifique su conexión a internet.";
-          this.avisar("error", "Error OSM", detalle);
+          this.avisar("error", "Detección de comercios", detalle);
         },
       });
   }
@@ -960,7 +960,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       { rol: "sectoresComerciales", capa: this.sectoresComercialesLayer },
       ...(this.fichaAguaWmsLayer ? [{ rol: "fichaAgua", capa: this.fichaAguaWmsLayer }] : []),
       ...(this.fichaAlcantarilladoWmsLayer ? [{ rol: "fichaAlcantarillado", capa: this.fichaAlcantarilladoWmsLayer }] : []),
-      ...(this.usuariosWmsLayer ? [{ rol: "centroideFicha", capa: this.usuariosWmsLayer }] : []),
+      ...(this.usuariosWmsLayer ? [{ rol: "centroideFicha", capa: this.usuariosWmsLayer, etiqueta: "Usuarios" }] : []),
     ];
   }
 
@@ -1586,7 +1586,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
       this.dialogService,
       codcliente,
       // Primero la del propio cliente; la del filtro queda solo de respaldo.
-      this.lecturaSeleccionada?.codsuc || this.datosClientePopup?.codsuc || this.selectedSucursal?.codsuc || "002"
+      this.lecturaSeleccionada?.codsuc || this.datosClientePopup?.codsuc || this.selectedSucursal?.codsuc || (sessionStorage.getItem("codsuc") ?? "")
     ).then((referencia) => (this.ref = referencia));
   }
 
@@ -1596,12 +1596,8 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
     this.imagenesPopup = [];
     this.datosClientePopup = null;
     this.cargandoImagenes = true;
-    const codsuc = lectura.codsuc || this.selectedSucursal?.codsuc || "002";
+    const codsuc = lectura.codsuc || this.selectedSucursal?.codsuc || (sessionStorage.getItem("codsuc") ?? "");
     const codcliente = lectura.codcliente;
-
-    if (!this.catastroService.urlAdministracion || this.catastroService.urlAdministracion.includes('undefined')) {
-      this.catastroService.urlAdministracion = 'https://167.88.36.54:8889/vektors/backend/api-georeferencia/v1/vektors-catastro/';
-    }
 
     this.peticionPopup = forkJoin({
       imagenes: this.controlImgService

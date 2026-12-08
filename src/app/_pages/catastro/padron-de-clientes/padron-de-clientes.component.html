@@ -285,7 +285,7 @@
           </span>
         }
 
-        @if (selectedSucursal && listaReservorios.length > 0) {
+        @if (selectedSucursal) {
           <span class="p-float-label">
             <p-select
               [options]="listaReservorios"
@@ -303,7 +303,7 @@
           </span>
         }
 
-        @if (selectedSucursal && listaDistritos.length > 0) {
+        @if (selectedSucursal) {
           <span class="p-float-label">
             <p-select
               [options]="listaDistritos"

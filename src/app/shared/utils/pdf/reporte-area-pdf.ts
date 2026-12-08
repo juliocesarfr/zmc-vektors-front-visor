@@ -12,6 +12,8 @@ export interface FichaClienteAreaPdf {
   nromedidor: string;
   fotoFachada?: string;
   fotoMedidor?: string;
+  /** `false` si la EPS no tiene fotos de ficha catastral: la hoja lleva los datos del cliente y el plano grande. */
+  conFotos: boolean;
 }
 
 export interface CapaActivaPdf {
@@ -67,11 +69,12 @@ const ANCHO_COLUMNA_IZQ_MM = 140;
 const ANCHO_PANEL_LEYENDA_MM = 66;
 const SEPARACION_PANEL_MM = 5;
 const ALTO_FICHA_CLIENTE_MM = 23;
+const ALTO_FICHA_SIN_FOTOS_MM = 18;
 const ALTO_TITULO_FOTO_MM = 5;
 
 /** Plano del área dibujada (tal como se ve el mapa, con capas activas y leyenda) o ficha individual de un cliente. */
 export async function descargarReporteArea(datos: ReporteAreaPdf): Promise<void> {
-  if (datos.cliente) {
+  if (datos.cliente?.conFotos) {
     const [fachadaImg, medidorImg] = await Promise.all([
       normalizarImagenParaPdf(datos.cliente.fotoFachada),
       normalizarImagenParaPdf(datos.cliente.fotoMedidor),
@@ -98,7 +101,7 @@ export async function descargarReporteArea(datos: ReporteAreaPdf): Promise<void>
     const textoClientes =
       datos.filas === null
         ? "Clientes en el área: no se cargaron datos"
-        : `Clientes en el área: ${datos.filas.length}`;
+        : `Clientes de la búsqueda en el área: ${datos.filas.length}`;
     await dibujarHojaConFicha(reporte, datos, yInicio, altoDisponible, textoClientes, fachadaImg, medidorImg);
     reporte.guardar(datos.nombreArchivo);
     return;
@@ -108,16 +111,22 @@ export async function descargarReporteArea(datos: ReporteAreaPdf): Promise<void>
   reporte.cabecera({
     titulo: datos.titulo,
     subcabecera: datos.subcabecera,
+    codigoCatastral: datos.codigoCatastral,
     logo: datos.logo,
     usuario: datos.usuario,
   });
 
-  const yInicio = reporte.posicionY;
+  let yInicio = reporte.posicionY;
+  if (datos.cliente) {
+    const { margen } = ESTILO_PDF;
+    dibujarDatosCliente(reporte, datos.cliente, margen, yInicio, ANCHO_HOJA_MM - margen * 2, ALTO_FICHA_SIN_FOTOS_MM);
+    yInicio += ALTO_FICHA_SIN_FOTOS_MM + 3;
+  }
   const altoDisponible = ALTO_HOJA_MM - ESTILO_PDF.altoPie - yInicio;
   const textoClientes =
     datos.filas === null
       ? "Clientes en el área: no se cargaron datos"
-      : `Clientes en el área: ${datos.filas.length}`;
+      : `Clientes de la búsqueda en el área: ${datos.filas.length}`;
 
   dibujarPlanoSolo(reporte, datos, yInicio, altoDisponible, textoClientes);
 

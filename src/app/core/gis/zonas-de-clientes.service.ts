@@ -12,7 +12,7 @@ export interface ZonaDeClientes {
 
 /**
  * Reservorios y distritos de la base comercial con que se entró. Lista vacía si la EPS todavía no tiene los
- * procedimientos: la pantalla no muestra el filtro.
+ * procedimientos: el filtro sale solo con TODOS.
  */
 @Injectable({ providedIn: "root" })
 export class ZonasDeClientesService {

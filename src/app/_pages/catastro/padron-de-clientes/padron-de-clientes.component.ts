@@ -455,9 +455,10 @@ export class PadronDeClientesComponent
   private opcionesDeZona(zonas: ZonaDeClientes[], sinZona: string): ZonaDeClientes[] {
     const codsuc = this.selectedSucursal?.codsuc ?? "";
     const propias = zonas.filter((zona) => zona.codsuc === codsuc);
-    if (propias.length === 0) return [];
+    const todos = { codsuc, codigo: "ALL", descripcion: "TODOS" };
+    if (propias.length === 0) return [todos];
     return [
-      { codsuc, codigo: "ALL", descripcion: "TODOS" },
+      todos,
       ...propias,
       { codsuc, codigo: "SIN", descripcion: sinZona },
     ];

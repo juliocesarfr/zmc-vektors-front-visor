@@ -12,7 +12,7 @@ const SIN_ESTADO: EstadoMedidor = { codigo: "SIN", descripcion: "SIN ESTADO", ac
 export class EstadosMedidorService {
   private readonly cliente = inject(HttpClient);
 
-  /** Lista vacía si la EPS todavía no tiene el procedimiento: la pantalla no muestra el filtro. */
+  /** Lista vacía si la EPS todavía no tiene el procedimiento: el filtro sale sin opciones y no filtra. */
   listar(): Observable<EstadoMedidor[]> {
     return this.cliente
       .get<{ data?: EstadoMedidor[] }>(`${environment.HOST_API_vektors_georeferencia}vektors-listas/estados-medidor`)

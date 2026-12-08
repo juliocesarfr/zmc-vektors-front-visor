@@ -26,6 +26,8 @@ export const PROPIEDAD_ROLES_POR_CAPA = "rolesPorCapa";
 export interface CapaConsultable {
   rol: CapaGisId;
   capa: TileLayer<TileWMS>;
+  /** Nombre con que la pantalla muestra la capa, si no es el de la EPS para ese rol. */
+  etiqueta?: string;
 }
 
 export interface AtributoGis {

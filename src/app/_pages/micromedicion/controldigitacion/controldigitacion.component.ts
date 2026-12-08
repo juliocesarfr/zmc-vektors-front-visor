@@ -1121,7 +1121,7 @@ export class ControldigitacionComponent
     this.imagenesPopup = [];
     this.datosClientePopup = null;
     this.cargandoImagenes = true;
-    const codsuc = lectura.codsuc || this.selectedSucursal?.codsuc || "002";
+    const codsuc = lectura.codsuc || this.selectedSucursal?.codsuc || (sessionStorage.getItem("codsuc") ?? "");
     const codcliente = lectura.codcliente;
 
     forkJoin({

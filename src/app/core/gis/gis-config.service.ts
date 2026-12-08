@@ -277,6 +277,11 @@ export class GisConfigService {
     return this.actual.consultaCapas?.[id] ?? {};
   }
 
+  /** Si las fichas catastrales de la EPS traen fotos (fachada, medidor): sin ellas la ficha impresa va sin fotos. */
+  get tieneFotosDeFicha(): boolean {
+    return Object.values(this.actual.consultaCapas ?? {}).some((consulta) => Object.keys(consulta.fotos ?? {}).length > 0);
+  }
+
   filtrosCapa(id: CapaGisId): FiltroCapaGis[] {
     return this.actual.filtrosCapas?.[id] ?? [];
   }

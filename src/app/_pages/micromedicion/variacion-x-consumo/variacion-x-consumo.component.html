@@ -231,11 +231,12 @@
           </span>
         }
 
-        @if (selectedSucursal && listaEstadosMedidor.length > 0) {
+        @if (selectedSucursal) {
           <span class="p-float-label">
             <p-multiSelect
               inputId="estadosMedidorVariacion"
               [options]="listaEstadosMedidor"
+              emptyMessage="No hay estados registrados"
               [(ngModel)]="selectedEstadosMedidor"
               optionLabel="descripcion"
               optionValue="codigo"

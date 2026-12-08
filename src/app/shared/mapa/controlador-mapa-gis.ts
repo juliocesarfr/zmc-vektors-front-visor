@@ -57,6 +57,9 @@ function esAreaDibujada(dibujo: Geometry | undefined): dibujo is AreaDibujada {
 }
 
 const TITULO_LISTADO = "Clientes en el área seleccionada";
+// Ancho / alto del plano en la ficha impresa del cliente: al lado de las fotos o, sin ellas, casi toda la hoja.
+const PROPORCION_PLANO_CON_FOTOS = 140 / 146;
+const PROPORCION_PLANO_SIN_FOTOS = 1.55;
 // Dos clics casi en el mismo punto dan un área sin tamaño: no hay nada que imprimir.
 const LADO_MINIMO_AREA_PX = 5;
 // Al caminar el suelo se ve de cerca: la imagen va al doble que la del PDF. 4096 lo aceptan todas las tarjetas de video.
@@ -531,13 +534,15 @@ export class ControladorMapaGis {
         ? textoCampo(clienteUnico, ["codcliente", "nroSuministro", "suministro"], "")
         : "";
 
-      const proporcionCaptura = clienteUnico ? 140 / 146 : proporcionDelArea(area);
+      const conFotos = this.opciones.gis.tieneFotosDeFicha;
+      const proporcionFicha = conFotos ? PROPORCION_PLANO_CON_FOTOS : PROPORCION_PLANO_SIN_FOTOS;
+      const proporcionCaptura = clienteUnico ? proporcionFicha : proporcionDelArea(area);
 
       const [imagen, fotos] = await Promise.all([
         capturarAreaMapa(this.map, area, proporcionCaptura, {
           escalaPuntos: 3.2,
         }),
-        clienteUnico && codcliente
+        clienteUnico && codcliente && conFotos
           ? cargarFotosPredioYMedidor(
               this.opciones.gis.controlImg,
               codsuc,
@@ -558,6 +563,7 @@ export class ControladorMapaGis {
             nromedidor: textoCampo(clienteUnico, ["nromed", "nromedidor"]),
             fotoFachada: fotos.fachada,
             fotoMedidor: fotos.medidor,
+            conFotos,
           }
         : undefined;
 
@@ -676,11 +682,11 @@ export class ControladorMapaGis {
       });
     }
 
-    for (const { rol, capa } of this.opciones.capasComerciales()) {
+    for (const { rol, capa, etiqueta } of this.opciones.capasComerciales()) {
       if (!capa.getVisible()) continue;
-      const simb = simbolosPorRol[rol];
+      const simb = this.opciones.gis.simboloCapa(rol) ?? simbolosPorRol[rol];
       agregar({
-        nombre: this.opciones.gis.etiquetaCapa(rol),
+        nombre: etiqueta ?? this.opciones.gis.etiquetaCapa(rol),
         tipo: "comercial",
         forma: simb?.forma ?? "area",
         color: simb?.color ?? "#095279",
@@ -689,7 +695,7 @@ export class ControladorMapaGis {
 
     for (const { rol, capa } of this.opciones.capasTecnicas()) {
       if (!capa.getVisible()) continue;
-      const simb = simbolosPorRol[rol];
+      const simb = this.opciones.gis.simboloCapa(rol) ?? simbolosPorRol[rol];
       agregar({
         nombre: this.opciones.gis.etiquetaCapa(rol),
         tipo: "tecnica",

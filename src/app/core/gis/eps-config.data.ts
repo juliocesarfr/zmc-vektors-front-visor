@@ -1,3 +1,4 @@
+import { environment } from 'projects/environments/environment';
 import {
   ConsultaCapaGis,
   GisEpsConfig,
@@ -11,11 +12,10 @@ export const PROYECCIONES_POR_DEFECTO: GisProyeccionesConfig = {
   utm: PROYECCION_UTM_DEFECTO,
 };
 
-// Yurimaguas e Iquitos son la misma EPS (004) en servidores distintos, cada uno con su GeoServer:
-// al compilar el frontend que se sube al servidor de Iquitos se cambia esta constante a "IQUITOS".
-
-type SedeEps004 = 'YURIMAGUAS' | 'IQUITOS';
-const SEDE_004 = 'YURIMAGUAS' as SedeEps004;
+// Yurimaguas e Iquitos son la misma EPS (004) en servidores distintos, cada uno con su GeoServer: se reconoce por el
+// backend de Vektors de su config.json. Si Iquitos cambia de dirección, se cambia aquí.
+const SERVIDOR_IQUITOS = '143.105.156.90';
+const ES_SERVIDOR_IQUITOS = environment.HOST_API_vektors_georeferencia.includes(`//${SERVIDOR_IQUITOS}`);
 
 const EPS_004_YURIMAGUAS: GisEpsConfig = {
   ccodeps: '004',
@@ -237,7 +237,7 @@ const EPS_004_IQUITOS: GisEpsConfig = {
 };
 
 export const CONFIG_EPS: Record<string, GisEpsConfig> = {
-  '004': SEDE_004 === 'IQUITOS' ? EPS_004_IQUITOS : EPS_004_YURIMAGUAS,
+  '004': ES_SERVIDOR_IQUITOS ? EPS_004_IQUITOS : EPS_004_YURIMAGUAS,
   '051': {
     ccodeps: '051',
     descripcion: 'EPS Rioja',
