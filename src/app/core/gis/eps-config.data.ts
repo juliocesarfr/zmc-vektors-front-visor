@@ -508,6 +508,16 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
         },
       },
     },
+    // Vuelos de dron de 2025 (Quillabamba a 3 cm y Poromate-Potrero a 4 cm), publicados juntos como un grupo
+    // de capas en GeoServer: en el mapa son una sola ortofoto.
+    ortofotos: [
+      {
+        id: 'ortofotoQuillabamba2025',
+        etiqueta: 'Ortofoto Quillabamba 2025',
+        capa: 'ortofoto_quillabamba_2025',
+        extension: [-72.7895, -12.931, -72.6776, -12.8375],
+      },
+    ],
     vista: {
       centro: [-72.6995, -12.8666],
       zoom: 16,
