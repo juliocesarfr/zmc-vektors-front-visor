@@ -35,6 +35,19 @@ $sombra-panel: 0 8px 32px rgba(0, 0, 0, 0.5);
     font-family: "Segoe UI", Arial, sans-serif;
     animation: fichaEntra 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 
+    // En celular la ficha sube desde abajo y deja ver el mapa; el tope gana al !important de cada pantalla.
+    @media (max-width: 768px) {
+      top: auto;
+      bottom: $alto-pie-host + 8px;
+      left: 8px;
+      right: 8px;
+      width: auto;
+      max-width: none;
+      min-width: 0;
+      max-height: 60vh !important;
+      border-radius: 16px;
+    }
+
     .up-barra {
       display: flex;
       align-items: center;
@@ -895,6 +908,8 @@ $sombra-panel: 0 8px 32px rgba(0, 0, 0, 0.5);
 @mixin resumen-oscuro($selector: ".cd-resumen") {
   #{$selector} {
     top: $alto-barra-pantalla + 12px;
+    // Sin soltar el borde de abajo, las pantallas que lo fijan en celular estiraban las tarjetas sobre todo el mapa.
+    bottom: auto;
     left: 0;
     right: 0;
     justify-content: center;
@@ -955,6 +970,88 @@ $sombra-panel: 0 8px 32px rgba(0, 0, 0, 0.5);
 
       .titulo {
         color: rgba(255, 255, 255, 0.55);
+      }
+    }
+
+    // En celular, una sola fila debajo del botón Capas y a la izquierda de los controles; si no entran, se deslizan.
+    @media (max-width: 768px) {
+      top: $alto-barra-pantalla + 12px + 36px + 8px;
+      left: 12px;
+      right: $columna-controles + 48px;
+      flex-wrap: nowrap;
+      gap: 6px;
+      justify-content: flex-start;
+      overflow-x: auto;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
+
+      .card-resumen {
+        flex: none;
+        padding: 4px 10px;
+        // La fila recorta lo que sale de ella: la sombra se veía como un borde gris.
+        box-shadow: none;
+
+        .numero {
+          font-size: 15px;
+        }
+
+        .titulo {
+          font-size: 9px;
+          white-space: nowrap;
+        }
+      }
+    }
+  }
+}
+
+// Barra de la ventana en celular: el título cede espacio para que los botones de la derecha no queden cortados.
+@mixin barra-en-celular($prefijo: "cd") {
+  @media (max-width: 768px) {
+    .#{$prefijo}-toolbar {
+      height: $alto-barra-pantalla;
+      padding: 0 10px;
+      gap: 8px;
+
+      .#{$prefijo}-title {
+        flex: 0 1 auto;
+        min-width: 0;
+
+        > img {
+          flex: none;
+          width: 22px;
+        }
+
+        h3 {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          font-size: 12px;
+
+          span {
+            display: none;
+          }
+        }
+      }
+
+      .#{$prefijo}-toolbar-actions {
+        flex: none;
+      }
+
+      .#{$prefijo}-filtros-summary,
+      .toggle-label {
+        display: none;
+      }
+
+      .#{$prefijo}-envivo {
+        margin-left: 0;
+        padding: 5px;
+      }
+
+      .#{$prefijo}-envivo__texto {
+        display: none;
       }
     }
   }

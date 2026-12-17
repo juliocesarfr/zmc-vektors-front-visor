@@ -540,6 +540,7 @@
 @include buscador-cliente-oscuro(".sl-search-panel");
 @include leyenda-oscura(".sl-leyenda", ".sl-wrapper", 200px);
 @include resumen-oscuro(".sl-resumen");
+@include barra-en-celular("sl");
 @include carga-mapa-oscura(".sl-map-container .map-loading-overlay");
 
 // El resumen por inspector va en la columna de los botones, debajo del buscador.
@@ -782,6 +783,15 @@
   font-family: "Segoe UI", Arial, sans-serif;
   animation: fichaEntra 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 
+  @media (max-width: 768px) {
+    top: auto;
+    bottom: $alto-pie-host + 8px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: 60vh;
+  }
+
   .sp-header {
     display: flex;
     align-items: center;
@@ -917,4 +927,8 @@
 // Con la ficha abierta la tabla se corre a su izquierda (68 + 320 + 12) para no quedar debajo.
 .sl-map-container:has(.sl-popup) .sl-tabla-resumen {
   right: 400px;
+
+  @media (max-width: 768px) {
+    right: 68px;
+  }
 }

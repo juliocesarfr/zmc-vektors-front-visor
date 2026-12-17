@@ -591,6 +591,7 @@
 @include buscador-cliente-oscuro;
 @include botones-paneles-oscuros;
 @include resumen-oscuro;
+@include barra-en-celular;
 @include carga-mapa-oscura;
 
 .btn-descargar-shape:disabled {
@@ -614,6 +615,11 @@ $alto-panel-manzanas: 430px;
   max-width: calc(100vw - 40px);
   height: $alto-panel-manzanas;
   max-height: calc(100% - #{$alto-pie-host + 90px});
+
+  // En celular no pasa de la fila de tarjetas.
+  @media (max-width: 768px) {
+    max-height: calc(100% - #{$alto-pie-host + 16px} - #{$alto-barra-pantalla + 108px});
+  }
   display: flex;
   flex-direction: column;
   gap: 8px;

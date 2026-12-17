@@ -591,6 +591,7 @@
 @include buscador-cliente-oscuro;
 @include botones-paneles-oscuros;
 @include resumen-oscuro;
+@include barra-en-celular;
 @include carga-mapa-oscura;
 
 .btn-descargar-shape:disabled {
@@ -616,6 +617,11 @@
   flex-direction: column;
   gap: 8px;
   box-sizing: border-box;
+
+  // En celular no pasa de la fila de tarjetas.
+  @media (max-width: 768px) {
+    max-height: min(400px, calc(100% - #{$alto-pie-host + 16px} - #{$alto-barra-pantalla + 108px}));
+  }
 
   .pp-cabecera,
   .pp-titulo {
@@ -796,6 +802,19 @@
     left: 270px;
     right: 410px;
     max-width: none;
+  }
+
+  // En celular manda la fila deslizable común a todas las ventanas.
+  @media (max-width: 768px) {
+    flex-wrap: nowrap;
+    max-width: none;
+    min-width: 0;
+    margin: 0;
+
+    &.con-ficha {
+      left: 12px;
+      right: $columna-controles + 48px;
+    }
   }
 
   .card-resumen {

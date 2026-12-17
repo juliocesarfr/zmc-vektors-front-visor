@@ -10,6 +10,11 @@
   --popup-gis-arriba: #{$alto-barra-pantalla + 12px};
   --popup-gis-derecha: 68px;
   --popup-gis-abajo: #{$alto-pie-host + 16px};
+
+  // En celular el host no muestra el menú horizontal y su cabecera mide 4rem: con 90 px quedaba una franja blanca.
+  @media (max-width: 768px) {
+    --app-header-height: 4rem;
+  }
 }
 
 ::ng-deep {

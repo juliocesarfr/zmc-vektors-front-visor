@@ -592,6 +592,7 @@
 @include buscador-cliente-oscuro;
 @include botones-paneles-oscuros;
 @include resumen-oscuro;
+@include barra-en-celular;
 @include carga-mapa-oscura;
 
 .cd-leyenda {
@@ -944,11 +945,10 @@
 @media (max-width: 768px) {
   .panel-cobertura {
     top: auto;
-    bottom: 0;
-    right: 0;
-    left: 0;
-    width: 100%;
+    bottom: $alto-pie-host + 8px;
+    right: 8px;
+    left: 8px;
+    width: auto;
     max-height: 60vh;
-    border-radius: 16px 16px 0 0;
   }
 }

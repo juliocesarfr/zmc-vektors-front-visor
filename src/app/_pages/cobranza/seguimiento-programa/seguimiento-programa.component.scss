@@ -667,10 +667,13 @@
   color: #e8edf2;
   font-family: "Segoe UI", Arial, sans-serif;
 
+  // En celular va debajo de la fila de tarjetas.
   @media (max-width: 768px) {
+    top: $alto-barra-pantalla + 108px;
     left: 8px;
     right: 8px;
     width: auto;
+    max-height: calc(100% - #{$alto-barra-pantalla + 108px} - #{$alto-pie-host + 16px});
     z-index: 1001;
   }
 
@@ -794,10 +797,6 @@
   transition: box-shadow 0.2s;
   @include boton-flotante-oscuro;
 
-  @media (max-width: 768px) {
-    left: 8px;
-    z-index: 1001;
-  }
 }
 
 /* --- Leyenda clickeable --- */
@@ -926,4 +925,5 @@
 @include botones-paneles-oscuros;
 @include leyenda-oscura;
 @include resumen-oscuro;
+@include barra-en-celular;
 @include carga-mapa-oscura;

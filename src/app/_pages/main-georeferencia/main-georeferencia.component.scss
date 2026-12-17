@@ -1340,3 +1340,62 @@ $alto-barra: 46px;
     background: rgba(239, 68, 68, 0.05);
   }
 }
+
+// En celular: tarjetas en una fila deslizable debajo del botón Capas, y el botón de comercios debajo de ellas.
+@media (max-width: 768px) {
+  .cd-resumen-osm {
+    top: $alto-barra + 12px + 36px + 8px;
+    left: 12px;
+    right: $columna-controles + 48px;
+    transform: none;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    .card-resumen {
+      flex: none;
+      min-width: 0;
+      padding: 4px 10px;
+
+      &:hover {
+        transform: none;
+      }
+
+      .numero {
+        margin-bottom: 0;
+        font-size: 15px;
+      }
+
+      .titulo {
+        font-size: 9px;
+      }
+    }
+
+    .btn-cerrar-resumen-osm {
+      flex: none;
+      height: auto;
+      align-self: stretch;
+    }
+  }
+
+  // Los filtros abiertos van por encima de las tarjetas y del botón de comercios.
+  .cd-filtros-panel.visible {
+    z-index: 110;
+  }
+
+  .osm-flotante-widget {
+    &.con-popup-abierto:not(.con-resumen) {
+      right: $columna-controles + 48px;
+    }
+
+    &.con-resumen {
+      top: $alto-barra + 106px;
+      left: 12px;
+      transform: none;
+    }
+  }
+}
