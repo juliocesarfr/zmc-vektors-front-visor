@@ -55,6 +55,15 @@ const EPS_004_YURIMAGUAS: GisEpsConfig = {
     // valvulas: "",
     // curvasNivel: "",
   },
+  // Vuelo de dron de 2026 a 3 cm, convertido a GeoTIFF con teselas, JPEG y vistas reducidas (/opt/ortofotos/yurimaguas).
+  ortofotos: [
+    {
+      id: 'ortofotoYurimaguas2026',
+      etiqueta: 'Ortofoto Yurimaguas 2026',
+      capa: 'ortofoto_yurimaguas_2026',
+      extension: [-76.1399, -5.9237, -76.0979, -5.8803],
+    },
+  ],
   vista: {
     centro: [-76.1223, -5.9018],
     zoom: 18,
@@ -598,8 +607,9 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
   '016': {
     ccodeps: '016',
     descripcion: 'EPS emapa',
+    // Mismo dominio que el frontend: Apache reenvía /geoserver/ al GeoServer interno.
     geoserver: {
-      baseUrl: 'https://167.88.36.54/geoserver',
+      baseUrl: 'https://comercial.emapasanmartin.com:8443/geoserver',
       workspace: 'emapa',
     },
     capas: {
@@ -613,7 +623,7 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
       acometidaAlcantarillado: 'sm_sig_acometidas_al',
       fichaAgua: 'v_com_fichas_catastrales',
       fichaAlcantarillado: 'emapa_ficha_alcantarillado',
-      rutaLectura: 'rut_a_lectura',
+      rutaLectura: 'sm_sig_rutas',
       manzanas: 'sm_sig_manzanas',
     },
     // Completar con el nombre real publicado en GeoServer.
