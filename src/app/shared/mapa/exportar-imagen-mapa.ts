@@ -1,8 +1,11 @@
 import type OlMap from "ol/Map";
+import type Collection from "ol/Collection";
 import type BaseLayer from "ol/layer/Base";
 import BaseVectorLayer from "ol/layer/BaseVector";
 import LayerGroup from "ol/layer/Group";
+import ImageLayer from "ol/layer/Image";
 import TileLayer from "ol/layer/Tile";
+import ImageWMS from "ol/source/ImageWMS";
 import TileWMS from "ol/source/TileWMS";
 import type { FeatureLike } from "ol/Feature";
 import type Style from "ol/style/Style";
@@ -37,8 +40,11 @@ export interface OpcionesCaptura {
 
 // Lado mayor de la imagen: el doble de lo que se ve en un monitor común, para que los rótulos se lean impresos.
 const LADO_MAYOR_POR_DEFECTO_PX = 2200;
-// Si alguna tesela no responde, `rendercomplete` no llegaría nunca: se usa lo que ya se dibujó.
-const MS_ESPERA_MAXIMA = 20000;
+// Si alguna tesela del fondo no responde, `rendercomplete` no llegaría nunca: se usa lo que ya se dibujó.
+const MS_ESPERA_MAXIMA = 45000;
+// GeoServer dibuja a 90 ppp: al doble, los trazos y rótulos se ven en la hoja como en la pantalla.
+const PPP_GEOSERVER = 90;
+const AUMENTO_SIMBOLOS_WMS = 2;
 const INTENTOS_ENCUADRE = 3;
 const TOLERANCIA_CENTRO_PX = 2;
 const CALIDAD_JPEG = 0.9;
@@ -77,6 +83,7 @@ export async function capturarAreaMapa(
   const resolucionOriginal = vista.getResolution();
   const rotacionOriginal = vista.getRotation();
   const quitarAviso = textoAviso === null ? () => undefined : mostrarAvisoMapa(map, textoAviso);
+  let capasCompletas: CapaCompleta[] = [];
 
   try {
     capasDibujo.forEach((capa) => capa.setVisible(false));
@@ -85,8 +92,12 @@ export async function capturarAreaMapa(
     vista.setCenter(getCenter(extension));
     // `setResolution` y no `fit`: `fit` respeta los saltos de zoom y la imagen no calzaría con la hoja.
     vista.setResolution(getWidth(extension) / tamanoImagen[0]);
+    capasCompletas = pedirCapasWmsCompletas(map, escalaPuntos > 1 ? AUMENTO_SIMBOLOS_WMS : 1);
 
     await esperarEncuadre(map, getCenter(extension), tamanoImagen);
+    if (capasCompletas.some((capa) => capa.estaPendiente())) {
+      throw new Error("GeoServer no terminó de enviar las capas del área.");
+    }
 
     const lienzo = componerCapas(map, tamanoImagen);
 
@@ -102,6 +113,7 @@ export async function capturarAreaMapa(
       capaBaseUsada: nombreFondoVisible(map),
     };
   } finally {
+    capasCompletas.forEach((capa) => capa.restaurar());
     restaurarPuntos();
     capasDibujo.forEach((capa) => capa.setVisible(true));
     map.setSize(tamanoOriginal);
@@ -113,6 +125,83 @@ export async function capturarAreaMapa(
     map.renderSync();
     quitarAviso();
   }
+}
+
+interface CapaCompleta {
+  estaPendiente(): boolean;
+  restaurar(): void;
+}
+
+/**
+ * Cambia, mientras se toma la imagen, las teselas de GeoServer por una sola imagen por capa.
+ * A esta resolución eran más de cien teselas: si GeoServer demoraba, la imagen salía con unas nuevas y otras de
+ * la pantalla estiradas (curvas y lotes finos en el centro y gruesos alrededor), y cada tesela repetía sus rótulos.
+ * Si la imagen de una capa falla, esa capa vuelve a sus teselas.
+ */
+function pedirCapasWmsCompletas(map: OlMap, aumentoSimbolos: number): CapaCompleta[] {
+  const completas: CapaCompleta[] = [];
+  const recorrer = (capas: Collection<BaseLayer>): void => {
+    for (const capa of [...capas.getArray()]) {
+      // La ortofoto quita su borde blanco tesela por tesela y pesa demasiado para una sola imagen.
+      if (!capa.getVisible() || capa.get("esOrtofoto")) continue;
+      if (capa instanceof LayerGroup) {
+        recorrer(capa.getLayers());
+        continue;
+      }
+      if (!(capa instanceof TileLayer)) continue;
+      const fuente = capa.getSource();
+      if (fuente instanceof TileWMS) completas.push(reemplazarPorImagen(capas, capa, fuente, aumentoSimbolos));
+    }
+  };
+  recorrer(map.getLayers());
+  return completas;
+}
+
+function reemplazarPorImagen(
+  capas: Collection<BaseLayer>,
+  capa: TileLayer<TileWMS>,
+  fuente: TileWMS,
+  aumentoSimbolos: number,
+): CapaCompleta {
+  const { TILED: _teselas, ...parametros } = fuente.getParams();
+  // Las capas con estilo propio ya llegan con sus tamaños aumentados en el SLD.
+  const conAumento = aumentoSimbolos > 1 && !parametros["SLD_BODY"];
+  const imagen = new ImageWMS({
+    url: fuente.getUrls()?.[0],
+    params: conAumento
+      ? { ...parametros, FORMAT_OPTIONS: `dpi:${PPP_GEOSERVER * aumentoSimbolos}` }
+      : parametros,
+    serverType: "geoserver",
+    crossOrigin: "anonymous",
+    ratio: 1,
+    // La imagen ya se pide al tamaño final: en una pantalla de alta densidad se pediría dos o tres veces más grande.
+    hidpi: false,
+  });
+  const temporal = new ImageLayer({
+    source: imagen,
+    opacity: capa.getOpacity(),
+    zIndex: capa.getZIndex(),
+    extent: capa.getExtent(),
+  });
+
+  let pendiente = true;
+  imagen.on("imageloadend", () => (pendiente = false));
+  imagen.on("imageloaderror", () => {
+    pendiente = false;
+    temporal.setVisible(false);
+    capa.setVisible(true);
+  });
+
+  capa.setVisible(false);
+  capas.insertAt(capas.getArray().indexOf(capa) + 1, temporal);
+
+  return {
+    estaPendiente: () => pendiente,
+    restaurar: () => {
+      capas.remove(temporal);
+      capa.setVisible(true);
+    },
+  };
 }
 
 /** Proporción ancho/alto del dibujo, acotada para que un dibujo muy angosto no dé una imagen de una tira. */
