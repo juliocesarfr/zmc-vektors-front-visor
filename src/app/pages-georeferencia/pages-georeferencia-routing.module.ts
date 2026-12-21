@@ -94,6 +94,13 @@ const routes: Routes = conConfigGis([
       ),
   },
   {
+    path: "distribucion/horario_abastecimiento",
+    loadComponent: () =>
+      import("../_pages/distribucion/horario-abastecimiento/horario-abastecimiento.component").then(
+        (m) => m.HorarioAbastecimientoComponent,
+      ),
+  },
+  {
     path: "comercializacion/consultas",
     loadComponent: () =>
       import("../_pages/comercializacion/consultas/consultas.component").then(

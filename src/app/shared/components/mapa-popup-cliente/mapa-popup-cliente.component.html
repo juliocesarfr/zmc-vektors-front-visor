@@ -25,6 +25,7 @@
               ></button>
             }
             <button class="up-close" (click)="cerrarPopup($event)"><i class="pi pi-times"></i></button>
+      </div>
     </div>
     <div class="up-suministro">
       <div class="up-sum-item primary">
@@ -73,7 +74,6 @@
             />
             <span style="font-weight: 900">Ver en Maps</span>
           </button>
-          </div>
         </div>
         <div class="up-grid grid-3">
           <div class="up-cell">
@@ -487,6 +487,7 @@
           }
         </div>
       }
+      <ng-content></ng-content>
       @if (mostrarBotonVerMas) {
         <app-fotos-ficha-cliente [codcliente]="clienteSeleccionado?.codcliente"></app-fotos-ficha-cliente>
         <div

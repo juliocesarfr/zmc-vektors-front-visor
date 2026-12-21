@@ -1,0 +1,557 @@
+<p-toast [appendTo]="'body'"></p-toast>
+
+<div class="cd-wrapper">
+  <div class="cd-toolbar">
+    <div class="cd-title">
+      <img src="assets/images/img-medicion/writing.png" alt="abastecimiento" />
+      <h3>HORARIO DE ABASTECIMIENTO <span>| Mapa</span></h3>
+    </div>
+
+    <div class="cd-toolbar-actions">
+      @if (!filtrosVisible) {
+        <div class="cd-filtros-summary">
+          <span class="filtro-chip ciclo"><i class="pi pi-calendar"></i> {{ rangoProcesado }}</span>
+          <span class="filtro-chip sucursal"><i class="pi pi-building"></i> {{ consultaLocalidad }}</span>
+          @if (consultaSector) {
+            <span class="filtro-chip tipo"><i class="pi pi-sitemap"></i> Sector {{ consultaSector }}</span>
+          }
+          <span class="filtro-chip sector"><i class="pi pi-clock"></i> {{ horarioProcesado }}</span>
+          <span class="filtro-chip anio"><i class="pi pi-gauge"></i> Hay agua desde {{ consultaMetros }} m de presión</span>
+        </div>
+      }
+      <button class="cd-toggle-filtros" (click)="toggleFiltros()" [class.active]="filtrosVisible">
+        <span class="toggle-icon-wrap">
+          <i class="pi" [class.pi-sliders-h]="!filtrosVisible" [class.pi-times]="filtrosVisible"></i>
+        </span>
+        <span class="toggle-label">{{ filtrosVisible ? 'Cerrar' : 'Filtrar datos' }}</span>
+        <i class="pi pi-chevron-down cd-chevron" [class.rotated]="filtrosVisible"></i>
+      </button>
+      <button type="button" class="btn-volver-main" (click)="volverAlMain()" title="Volver al Visor Principal de Georreferencia">
+        <i class="pi pi-arrow-left"></i>
+        <span>Volver al Principal</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="cd-filtros-panel" [class.visible]="filtrosVisible">
+    <div class="cd-filtros-inner">
+      <div class="cd-filtros">
+        <span class="p-float-label">
+          <p-select
+            inputId="ver"
+            [options]="opcionesVer"
+            optionLabel="etiqueta"
+            optionValue="clave"
+            [(ngModel)]="modoVer"
+            (ngModelChange)="cambiarModoVer()"
+            [style]="{ width: '210px' }"
+            appendTo="body"
+          ></p-select>
+          <label for="ver">Ver</label>
+        </span>
+
+        <div class="campo-filtro">
+        <span class="campo-con-flechas">
+          <button type="button" class="flecha" (click)="moverFecha(-1)" title="Día anterior">‹</button>
+          <span class="p-float-label">
+            <p-datepicker
+              inputId="fecha-elegida"
+              [(ngModel)]="fechaElegida"
+              (ngModelChange)="alCambiarFechaOHora()"
+              dateFormat="dd/mm/yy"
+              [showIcon]="true"
+              [maxDate]="hoy"
+              appendTo="body"
+              [style]="{ width: '160px' }"
+              [class.ng-invalid]="!hayFechaValida"
+              [class.ng-dirty]="!hayFechaValida"
+              [class.campo-invalido]="!hayFechaValida"
+            ></p-datepicker>
+            <label for="fecha-elegida">Fecha <i class="pi pi-exclamation-circle" style="color: red"></i></label>
+          </span>
+          <button type="button" class="flecha" (click)="moverFecha(1)" [disabled]="!puedeAvanzarDia" title="Día siguiente">›</button>
+        </span>
+        @if (!hayFechaValida) {
+          <small class="p-error">La fecha es obligatoria y no puede ser posterior a hoy.</small>
+        }
+        </div>
+
+        @if (estaViendoUnMomento) {
+          <div class="campo-filtro">
+          <span class="campo-con-flechas">
+            <span class="p-float-label">
+              <p-select
+                inputId="hora-elegida"
+                [options]="opcionesHora"
+                optionLabel="etiqueta"
+                optionValue="valor"
+                [(ngModel)]="horaElegida"
+                (ngModelChange)="alCambiarFechaOHora()"
+                [filter]="true"
+                [style]="{ width: '110px' }"
+                [class.campo-invalido]="hayHoraFutura"
+                appendTo="body"
+              ></p-select>
+              <label for="hora-elegida">Hora <i class="pi pi-exclamation-circle" style="color: red"></i></label>
+            </span>
+            <button
+              type="button"
+              class="flecha"
+              [class.reproduciendo]="estaReproduciendo"
+              (click)="alternarReproduccion()"
+              [title]="estaReproduciendo ? 'Detener' : 'Reproducir el día hora por hora'"
+            >
+              {{ estaReproduciendo ? '❚❚' : '▶' }}
+            </button>
+          </span>
+          @if (hayHoraFutura) {
+            <small class="p-error">La hora no puede ser posterior a la actual.</small>
+          }
+          </div>
+        }
+
+        <span class="p-float-label">
+          <p-select
+            inputId="calcular-con"
+            [options]="opcionesCalcularCon"
+            optionLabel="etiqueta"
+            optionValue="clave"
+            [(ngModel)]="calcularCon"
+            [disabled]="!estaViendoUnMomento"
+            [style]="{ width: '180px' }"
+            appendTo="body"
+          ></p-select>
+          <label for="calcular-con">Calcular horario con</label>
+        </span>
+
+        <span class="p-float-label">
+          <p-select
+            inputId="localidad"
+            [options]="opcionesLocalidad"
+            optionLabel="descripcion"
+            optionValue="codigo"
+            [(ngModel)]="localidadElegida"
+            (ngModelChange)="cambiarLocalidad()"
+            [filter]="true"
+            [style]="{ width: '190px' }"
+            [panelStyle]="{ width: '190px' }"
+            panelStyleClass="lista-filtro-operacional"
+            appendTo="body"
+          ></p-select>
+          <label for="localidad">Localidad</label>
+        </span>
+
+        <span class="p-float-label">
+          <p-select
+            inputId="sector"
+            [options]="opcionesSector"
+            optionLabel="descripcion"
+            optionValue="codigo"
+            [(ngModel)]="sectorElegido"
+            [filter]="true"
+            [style]="{ width: '150px' }"
+            [panelStyle]="{ width: '150px' }"
+            panelStyleClass="lista-filtro-operacional"
+            appendTo="body"
+          ></p-select>
+          <label for="sector">Sector</label>
+        </span>
+
+        <div class="campo-filtro">
+        <span class="p-float-label">
+          <p-inputnumber
+            inputId="metros-minimos"
+            [(ngModel)]="metrosMinimos"
+            [min]="0"
+            [max]="metrosMinimosTope"
+            [maxFractionDigits]="1"
+            [style]="{ width: '140px' }"
+            [class.campo-invalido]="!hayMetrosValidos"
+          ></p-inputnumber>
+          <label for="metros-minimos">Hay agua desde (m) <i class="pi pi-exclamation-circle" style="color: red"></i></label>
+        </span>
+        @if (!hayMetrosValidos) {
+          <small class="p-error">Indique un valor mayor que 0 y hasta {{ metrosMinimosTope }} m.</small>
+        }
+        </div>
+
+        <div class="filtros-btns">
+          <p-button (click)="procesar()" icon="pi pi-search" label="BUSCAR" severity="warn" [loading]="cargando" [disabled]="!puedeBuscar"></p-button>
+          <p-button (click)="limpiar()" icon="pi pi-filter-slash" label="Limpiar" [outlined]="true"></p-button>
+        </div>
+      </div>
+      <small class="nota-filtros">
+        Por defecto sale la fecha y hora actual y el mapa se actualiza solo cada 15 minutos. Si elige una fecha anterior, muestra cómo estaba en ese momento.
+        «Hay agua desde» es la presión mínima, en metros de columna de agua, para considerar que el agua llega.
+      </small>
+    </div>
+  </div>
+
+  <div class="cd-map-container">
+    @if (cargando) {
+      <div class="map-loading-overlay">
+        <i class="pi pi-spin pi-spinner"></i>
+        <span>Cargando puntos de presión...</span>
+      </div>
+    }
+
+    @if (registros.length > 0) {
+      <div class="cd-resumen">
+        <div class="card-resumen puntos" title="Puntos de presión de lo consultado">
+          <span class="numero">{{ totalPuntos | number }}</span>
+          <span class="titulo">Puntos</span>
+        </div>
+        @for (grupo of grupos; track grupo.clave) {
+          @if (grupo.clave !== 'SIN_EQUIPO') {
+            <div
+              class="card-resumen filtrable"
+              [style.border-top-color]="grupo.color"
+              [class.activa]="estadoFiltrado === grupo.clave"
+              (click)="filtrarEstado(grupo.clave)"
+              [title]="grupo.descripcion"
+            >
+              <span class="numero">{{ conteoPorEstado[grupo.clave] | number }}</span>
+              <span class="titulo">{{ grupo.etiqueta }}</span>
+            </div>
+          }
+        }
+        @if (sinCoordenadas > 0) {
+          <div class="card-resumen warn" title="Puntos sin coordenada: no se ven en el mapa, pero salen en el Excel">
+            <span class="numero">{{ sinCoordenadas | number }}</span>
+            <span class="titulo">Sin ubicación</span>
+          </div>
+        }
+      </div>
+    }
+
+    <div id="map" #mapContainer class="map"></div>
+
+    @if (registros.length > 0 && mostrarPanel) {
+      <div #panelSituacion class="panel-situacion">
+        <div class="ps-cabecera">
+          <span class="ps-titulo"><i class="pi pi-palette"></i> Situación</span>
+          <i class="pi pi-times ps-cerrar" (click)="mostrarPanel = false" title="Ocultar"></i>
+        </div>
+        @for (estado of grupos; track estado.clave) {
+          <div class="ps-fila" [class.elegida]="estadoFiltrado === estado.clave" (click)="filtrarEstado(estado.clave)" [title]="estado.descripcion + ': ver solo este grupo en el mapa'">
+            <span>
+              <i class="ps-punto" [class.cuadrado]="estado.esCuadrado" [class.sin-equipo]="estado.esPunteado" [style.background]="estado.esPunteado ? null : estado.color"></i>{{ estado.etiqueta }}
+            </span>
+            <span class="num">{{ conteoPorEstado[estado.clave] | number }}</span>
+          </div>
+        }
+        <div class="ps-modo">
+          <button type="button" class="icono" (click)="abrirResumen()" [class.activo]="vistaResumen === 'localidades'" title="Resumen por localidad"><i class="pi pi-chart-bar"></i></button>
+          <button type="button" class="icono" (click)="descargarExcel()" title="Descargar Excel"><i class="pi pi-file-excel"></i></button>
+        </div>
+        <div class="ps-reportes">
+          <button type="button" (click)="descargarReporteDataloggers()" [disabled]="!consultaAplicada || reporteEnCurso !== null" title="Excel con el horario de cada datalogger">
+            <i class="pi" [class.pi-file-excel]="reporteEnCurso !== 'dataloggers'" [class.pi-spin]="reporteEnCurso === 'dataloggers'" [class.pi-spinner]="reporteEnCurso === 'dataloggers'"></i> Reporte de dataloggers
+          </button>
+          <button type="button" (click)="descargarReporteConexiones()" [disabled]="!consultaAplicada || reporteEnCurso !== null" title="Excel con el horario del punto de cada cliente">
+            <i class="pi" [class.pi-file-excel]="reporteEnCurso !== 'conexiones'" [class.pi-spin]="reporteEnCurso === 'conexiones'" [class.pi-spinner]="reporteEnCurso === 'conexiones'"></i> Reporte de conexiones
+          </button>
+        </div>
+        <div class="ps-buscar">
+          <input pInputText id="buscar-punto" type="text" placeholder="Punto o cód. cliente" [(ngModel)]="textoBusqueda" (keyup.enter)="buscar()" />
+          <button type="button" (click)="buscar()" [disabled]="estaBuscandoCliente" title="Buscar">
+            <i class="pi" [class.pi-search]="!estaBuscandoCliente" [class.pi-spin]="estaBuscandoCliente" [class.pi-spinner]="estaBuscandoCliente"></i>
+          </button>
+        </div>
+        @if (avisoCliente) {
+          <div class="ps-aviso-cliente">{{ avisoCliente }}</div>
+        }
+        <details class="ps-detalle">
+          <summary><i class="pi pi-info-circle"></i> ¿De dónde sale el horario?</summary>
+          <p>{{ textoDondeSale }}</p>
+        </details>
+      </div>
+    }
+    @if (registros.length > 0 && !mostrarPanel) {
+      <button class="ps-mostrar" (click)="mostrarPanel = true" title="Mostrar la situación"><i class="pi pi-palette"></i></button>
+    }
+
+    @if (vistaResumen === 'localidades') {
+      <div class="panel-resumen">
+        <div class="ps-cabecera">
+          <span class="ps-titulo"><i class="pi pi-chart-bar"></i> Resumen por localidad</span>
+          <i class="pi pi-times ps-cerrar" (click)="vistaResumen = 'ninguna'" title="Cerrar"></i>
+        </div>
+        <div class="pr-tabla">
+          <table>
+            <thead>
+              <tr><th>Localidad</th><th class="d">Puntos</th>
+                @if (esVistaPeriodo) {
+                  @for (grupo of grupos; track grupo.clave) {
+                    <th class="d" [title]="grupo.descripcion">{{ grupo.etiqueta }}</th>
+                  }
+                } @else {
+                  <th class="d">Con datos</th><th class="d">Sin señal</th>
+                }
+                <th>Horario más frecuente</th></tr>
+            </thead>
+            <tbody>
+              @for (fila of resumenPorLocalidad; track fila.localidad) {
+                <tr [class.elegida]="esLocalidadElegida(fila)" (click)="filtrarPorLocalidad(fila)">
+                  <td>{{ fila.localidad }}</td>
+                  <td class="d num">{{ fila.puntos | number }}</td>
+                  @if (esVistaPeriodo) {
+                    @for (grupo of grupos; track grupo.clave) {
+                      <td class="d num">{{ fila.porGrupo[grupo.clave] ?? 0 | number }}</td>
+                    }
+                  } @else {
+                    <td class="d num">{{ fila.conDatos | number }}</td>
+                    <td class="d num" [class.sin-senal]="fila.sinSenal > 0">{{ fila.sinSenal | number }}</td>
+                  }
+                  <td>{{ fila.horarioFrecuente }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="ps-nota">Clic en una fila: vuelve a buscar solo esa localidad; otro clic busca todas.</p>
+      </div>
+    }
+
+    <app-capas-sidebar
+      [baseLayers]="baseLayers"
+      [baseActive]="baseActive"
+      [commercialLayers]="commercialLayers"
+      (baseLayerChange)="setBaseLayer($event)"
+      (layerToggle)="toggleCommercialLayer($event)"
+      (abiertoChange)="onSidebarToggle()"
+    ></app-capas-sidebar>
+
+    @if (seleccionado; as punto) {
+      <div class="user-popup" [style.display]="clienteSeleccionado ? 'none' : null" (click)="$event.stopPropagation()">
+        <div class="up-header">
+          <div class="up-header-left">
+            <div class="up-avatar">
+              <img src="assets/images/img-georeferencia/usuario-icon.gif" alt="Punto de presión" />
+            </div>
+            <div class="up-header-info">
+              <span class="up-label">PUNTO DE PRESIÓN{{ punto.localidad ? ' · ' + punto.localidad.toUpperCase() : '' }}{{ punto.sector ? ' · SECTOR ' + punto.sector : '' }}</span>
+              <strong class="up-name">{{ punto.nombre || punto.codigoPunto }}</strong>
+            </div>
+          </div>
+          <button class="up-close" (click)="cerrarFicha()"><i class="pi pi-times"></i></button>
+        </div>
+
+        <div class="ficha-estado" [style.border-color]="grupoDe(punto).color">
+          <span
+            class="fe-punto"
+            [class.cuadrado]="grupoDe(punto).esCuadrado"
+            [class.sin-equipo]="grupoDe(punto).esPunteado"
+            [style.background]="grupoDe(punto).color"
+          ></span>
+          <div>
+            <strong>{{ situacionTitulo(punto) }}</strong>
+            <span>{{ situacionDetalle(punto) }}</span>
+          </div>
+        </div>
+
+        <div class="up-body">
+          <div class="up-section">
+            <div class="up-section-title">
+              <span class="marca"></span>HORARIO MEDIDO
+              <span class="up-section-titulo-horas">{{ horasAlDiaTexto(punto) }}</span>
+            </div>
+            @if (punto.horario) {
+              <div class="ficha-horario">{{ punto.horario }}</div>
+              <div class="barra-24-horas">
+                @for (tramo of tramosMedidos; track $index) {
+                  <span class="tramo" [style.left.%]="tramo.izquierda" [style.width.%]="tramo.ancho"></span>
+                }
+              </div>
+              <div class="escala-horas"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div>
+            } @else {
+              <p class="ficha-vacia">Sin horario: no hay lecturas suficientes en los días elegidos.</p>
+            }
+            <div class="up-grid grid-2" style="margin-top: 8px">
+              <div class="celda-ficha"><span class="cf-etiqueta">Origen</span><span class="cf-valor">{{ origenTexto(punto) }}</span></div>
+              <div class="celda-ficha"><span class="cf-etiqueta">Lecturas</span><span class="cf-valor">{{ lecturasTexto(punto) }}</span></div>
+            </div>
+          </div>
+
+          <div class="up-section">
+            <div class="up-section-title medidor"><span class="marca"></span>PRESIÓN ÚLTIMAS 24 H (m)</div>
+            @if (graficoPresion; as grafico) {
+              <svg class="grafico-presion" viewBox="0 0 340 120" role="img" aria-label="Presión de las últimas 24 horas con la línea del mínimo para agua">
+                <line class="eje" x1="0" y1="96" x2="340" y2="96"></line>
+                <line class="linea-minimo" x1="0" [attr.y1]="grafico.yMinimo" x2="340" [attr.y2]="grafico.yMinimo"></line>
+                <text class="texto-minimo" x="4" [attr.y]="grafico.yMinimo - 3">mínimo para agua: {{ consultaMetros }} m</text>
+                <text class="texto-eje" x="338" y="9" text-anchor="end">{{ grafico.maximoMetros }} m</text>
+                <path class="linea-presion" [attr.d]="grafico.ruta"></path>
+                <text class="texto-eje" x="0" y="112">{{ grafico.inicio }}</text>
+                <text class="texto-eje" x="170" y="112" text-anchor="middle">{{ grafico.mitad }}</text>
+                <text class="texto-eje" x="340" y="112" text-anchor="end">{{ grafico.fin }}</text>
+              </svg>
+            } @else {
+              <p class="ficha-vacia">{{ estaCargandoSerie ? 'Cargando…' : 'Sin lecturas en las últimas 24 horas.' }}</p>
+            }
+          </div>
+
+          <div class="up-section">
+            <div class="up-section-title contacto"><span class="marca"></span>HISTORIAL DEL PUNTO<span class="up-section-titulo-horas">Últimos 30 días</span></div>
+            @if (franjaDias.length > 0) {
+              <div class="franja-dias">
+                @for (dia of franjaDias; track dia.fecha) {
+                  <button
+                    type="button"
+                    class="dia"
+                    [class.con-datos]="dia.estado === 'CON_DATOS'"
+                    [class.sin-agua]="dia.estado === 'SIN_AGUA'"
+                    [class.sin-datos]="dia.estado === 'SIN_DATOS'"
+                    [class.elegido]="dia.esElegido"
+                    [class.hoy]="dia.esHoy && !dia.esElegido"
+                    [title]="dia.titulo"
+                    (click)="elegirDia(dia)"
+                  ></button>
+                }
+              </div>
+              <div class="pie-franja"><span>{{ primerDiaFranja }}</span><span>Clic en un día: el mapa va a esa fecha</span><span>{{ ultimoDiaFranja }}</span></div>
+            } @else {
+              <p class="ficha-vacia">Sin historial.</p>
+            }
+            <div class="lista-mensual">
+              @for (fila of horariosMensuales; track fila.periodo) {
+                <div class="fila-mensual">
+                  <span>{{ fila.etiqueta }}@if (fila.cambio) { <span class="cambio"> · cambió</span> }</span>
+                  <b>{{ fila.horario }}</b>
+                </div>
+              }
+            </div>
+            @if (avisoDiaSinAgua) {
+              <div class="aviso-dia">{{ avisoDiaSinAgua }}</div>
+            }
+          </div>
+
+          <div class="up-section">
+            @if (punto.tieneEquipo) {
+              <button
+                pButton
+                type="button"
+                [icon]="estaCargandoClientesMapa ? 'pi pi-spin pi-spinner' : 'pi pi-map-marker'"
+                label="Ver clientes en el mapa"
+                class="p-button-sm w-full btn-ver-mas"
+                [disabled]="estaCargandoClientesMapa"
+                (click)="verClientesEnElMapa()"
+              ></button>
+              <button pButton type="button" icon="pi pi-users" label="Ver lista de clientes" class="p-button-sm p-button-outlined w-full" style="margin-top: 6px" (click)="verClientes()"></button>
+            } @else {
+              <p class="ficha-vacia">Punto sin equipo: los clientes se asignan a puntos con equipo.</p>
+            }
+          </div>
+        </div>
+      </div>
+    }
+
+    @if (hayCapaClientes) {
+      <button type="button" class="btn-quitar-clientes" (click)="quitarClientesDelMapa()">
+        <i class="pi pi-times"></i>
+        Quitar clientes del mapa{{ clientesDibujados > 0 ? ' (' + clientesDibujados + ')' : '' }}{{ clientesSinUbicacion > 0 ? ' · ' + clientesSinUbicacion + ' sin ubicación' : '' }}
+      </button>
+    }
+
+    @if (clienteSeleccionado; as cliente) {
+      @if (estaCargandoFichaCliente) {
+        <div class="user-popup ficha-cargando">
+          <i class="pi pi-spin pi-spinner"></i> Cargando cliente {{ cliente.codcliente }}…
+        </div>
+      } @else if (fichaCliente) {
+        <app-mapa-popup-cliente
+          [clienteSeleccionado]="fichaCliente"
+          [mostrarBotonVerMas]="true"
+          (onCerrar)="cerrarFichaCliente()"
+          (onVerStreetView)="abrirStreetViewCliente($event)"
+          (onVerMasInfo)="verMasInformacionCliente($event)"
+        >
+          <div class="ficha-datalogger">
+            <div class="fd-titulo"><span class="marca"></span>DATALOGGER {{ cliente.codigoPunto }}</div>
+            <div class="fd-celdas">
+              <div class="celda-ficha"><span class="cf-etiqueta">Distancia al datalogger</span><span class="cf-valor">{{ cliente.distanciaMetros !== null && cliente.distanciaMetros !== undefined ? cliente.distanciaMetros + ' m' : '' }}</span></div>
+              @if (dataloggerDelCliente; as datalogger) {
+                <div class="celda-ficha"><span class="cf-etiqueta">Situación</span><span class="cf-valor">{{ situacionTitulo(datalogger) }}</span></div>
+                <div class="celda-ficha fd-ancha"><span class="cf-etiqueta">Horario</span><span class="cf-valor">{{ datalogger.horario }}</span></div>
+                <div class="celda-ficha fd-ancha"><span class="cf-etiqueta">Origen del horario</span><span class="cf-valor">{{ origenTexto(datalogger) }}</span></div>
+              }
+            </div>
+            <div class="fd-subtitulo">Historial de horario · últimos {{ historialDatalogger.length || 30 }} días</div>
+            <div class="pr-tabla fd-tabla">
+              <table>
+                <thead>
+                  <tr><th>Fecha</th><th>Horario</th><th class="d">Horas con agua</th><th>Estado</th></tr>
+                </thead>
+                <tbody>
+                  @for (dia of historialDatalogger; track dia.fecha) {
+                    <tr>
+                      <td>{{ dia.fechaTexto }}</td>
+                      <td>{{ dia.horario }}</td>
+                      <td class="d num">{{ dia.horasTexto }}</td>
+                      <td [class.sin-agua]="dia.estado === 'SIN_AGUA'">{{ dia.estadoTexto }}</td>
+                    </tr>
+                  }
+                  @if (estaCargandoHistorialDatalogger) {
+                    <tr><td colspan="4"><i class="pi pi-spin pi-spinner"></i> Cargando…</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (mensualDatalogger.length > 0) {
+              <div class="fd-subtitulo">Horarios por mes</div>
+              <div class="lista-mensual">
+                @for (fila of mensualDatalogger; track fila.periodo) {
+                  <div class="fila-mensual">
+                    <span>{{ fila.etiqueta }}@if (fila.cambio) { <span class="cambio"> · cambió</span> }</span>
+                    <b>{{ fila.horario }}</b>
+                  </div>
+                }
+              </div>
+            }
+          </div>
+        </app-mapa-popup-cliente>
+      }
+    }
+
+    <app-paneles-mapa-gis
+      [controlador]="controladorGis"
+      [hayPanelDerecho]="!!seleccionado"
+    ></app-paneles-mapa-gis>
+  </div>
+</div>
+
+<p-dialog
+  [(visible)]="mostrarClientes"
+  [modal]="true"
+  [dismissableMask]="true"
+  [focusOnShow]="false"
+  [style]="{ width: 'min(820px, 96vw)' }"
+  [header]="'Clientes del punto ' + (seleccionado?.codigoPunto ?? '')"
+  appendTo="body"
+>
+  <div class="acciones-clientes">
+    <span>{{ clientesDelPunto.length | number }} clientes atendidos por este punto</span>
+    <p-button icon="pi pi-file-excel" label="Excel" [outlined]="true" [disabled]="clientesDelPunto.length === 0" (click)="descargarExcelClientes()"></p-button>
+  </div>
+  @if (estaCargandoClientes) {
+    <p><i class="pi pi-spin pi-spinner"></i> Cargando clientes…</p>
+  } @else {
+    <div class="tabla-clientes">
+      <table>
+        <thead>
+          <tr><th>Cód. cliente</th><th>Dirección</th><th>Sector</th><th class="derecha">Distancia (m)</th></tr>
+        </thead>
+        <tbody>
+          @for (cliente of clientesDelPunto; track cliente.codcliente) {
+            <tr>
+              <td>{{ cliente.codcliente }}</td>
+              <td>{{ cliente.direccion }}</td>
+              <td>{{ cliente.codsector }}</td>
+              <td class="derecha">{{ cliente.distanciaMetros }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-dialog>
