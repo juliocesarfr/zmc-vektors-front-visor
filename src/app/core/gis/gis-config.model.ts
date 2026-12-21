@@ -144,6 +144,8 @@ export interface GisEpsConfig {
    * al hacer clic en una ficha se abre el cliente del sistema comercial (por `campoCliente` de `centroideFicha`).
    */
   usuariosDesdeFichasGeoserver?: boolean;
+  /** La EPS no tiene backend de Vektors: se ocultan los interruptores que dibujan clientes (usuarios, fichas, acometidas). */
+  sinCapasDeClientes?: boolean;
 }
 
 export interface CiudadGis {

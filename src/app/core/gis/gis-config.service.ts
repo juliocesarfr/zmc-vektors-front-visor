@@ -251,11 +251,11 @@ export class GisConfigService {
     centroideFicha: "centroideFicha",
   };
 
-  // Los switches vectoriales (sin rol WMS) se conservan siempre.
+  // Los switches vectoriales (sin rol WMS) dibujan clientes: se conservan salvo que la EPS no los tenga.
   soloCapasPublicadas<T extends { id: string }>(switches: T[]): T[] {
     return switches.filter((s) => {
       const rol = GisConfigService.ROL_POR_SWITCH[s.id];
-      return !rol || this.tieneCapa(rol);
+      return rol ? this.tieneCapa(rol) : !this.actual.sinCapasDeClientes;
     });
   }
 

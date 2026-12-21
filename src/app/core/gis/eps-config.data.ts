@@ -245,8 +245,84 @@ const EPS_004_IQUITOS: GisEpsConfig = {
   },
 };
 
+// Solo hay datos de El Triunfo, sin código de cliente, manzana ni lote: el buscador no puede marcar el predio.
+const EPS_PUERTO_MALDONADO: GisEpsConfig = {
+  ccodeps: '017',
+  descripcion: 'EPS EMAPAT',
+  geoserver: {
+    baseUrl: 'https://sysco.emapat.com.pe/geoserver',
+    workspace: 'PUERTO',
+  },
+  capas: {
+    lotes: 'lote',
+    manzanas: 'manzana',
+  },
+  capasTecnicas: {
+    sectoresOperacionales: 'sector',
+    tuberiasAgua: 'tuberia_agua',
+    nodosAgua: 'accesorio_red',
+    valvulas: 'valvula',
+    hidrantes: 'hidrante',
+    postes: 'poste',
+  },
+  etiquetas: {
+    hidrantes: 'Hidrantes',
+    postes: 'Postes',
+  },
+  simbolosCapas: {
+    valvulas: { forma: 'punto', color: '#f43f5e' },
+    hidrantes: { forma: 'area', color: '#dc2626' },
+    postes: { forma: 'punto', color: '#6b7280' },
+  },
+  filtrosCapas: {
+    tuberiasAgua: [
+      { campo: 'diametro_mm', etiqueta: 'Diámetro (mm)' },
+      { campo: 'material', etiqueta: 'Material' },
+    ],
+  },
+  consultaCapas: {
+    lotes: {
+      campoTitulo: 'localidad',
+      atributos: { localidad: 'Localidad', area_m2: 'Área (m²)' },
+    },
+    manzanas: {
+      campoTitulo: 'localidad',
+      atributos: { localidad: 'Localidad', area_m2: 'Área (m²)' },
+    },
+    sectoresOperacionales: {
+      campoTitulo: 'sector',
+      atributos: { localidad: 'Localidad', sector: 'Sector', area_m2: 'Área (m²)' },
+    },
+    tuberiasAgua: {
+      campoTitulo: 'capa_cad',
+      atributos: {
+        localidad: 'Localidad',
+        material: 'Material',
+        diametro_mm: 'Diámetro (mm)',
+        longitud_m: 'Longitud (m)',
+        anio: 'Año',
+      },
+    },
+    nodosAgua: { campoTitulo: 'localidad', atributos: { localidad: 'Localidad' } },
+    valvulas: { campoTitulo: 'localidad', atributos: { localidad: 'Localidad' } },
+    hidrantes: { campoTitulo: 'localidad', atributos: { localidad: 'Localidad' } },
+    postes: { campoTitulo: 'localidad', atributos: { localidad: 'Localidad' } },
+  },
+  sinCapasDeClientes: true,
+  // Desde este acercamiento GeoServer ya dibuja los lotes.
+  vista: {
+    centro: [-69.1685, -12.581],
+    zoom: 16,
+  },
+  proyecciones: {
+    mapa: 'EPSG:4326',
+    utm: 'EPSG:32719', // UTM 19S
+  },
+};
+
 export const CONFIG_EPS: Record<string, GisEpsConfig> = {
   '004': ES_SERVIDOR_IQUITOS ? EPS_004_IQUITOS : EPS_004_YURIMAGUAS,
+  '017': EPS_PUERTO_MALDONADO,
   '051': {
     ccodeps: '051',
     descripcion: 'EPS Rioja',
