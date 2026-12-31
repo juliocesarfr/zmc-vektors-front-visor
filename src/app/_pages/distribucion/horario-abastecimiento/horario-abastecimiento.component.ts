@@ -44,6 +44,8 @@ import { Circle as CircleStyle, Fill, Icon, Stroke, Style } from "ol/style";
 import { BusquedaAvanzadaClientesService } from "@host/_servicios/vektors/busqueda-avanzada-clientes.service";
 import { DistribucionService } from "@host/_servicios/vektors/distribucion.service";
 import { ExcelService } from "@host/_servicios/reportes/excel.service";
+import { SucursalesService } from "@host/_servicios/seguridad/sucursales.service";
+import { Sucursales } from "@host/_models/administracion/sucursales";
 import {
   ClienteAbastecimiento,
   ClientePuntoAbastecimiento,
@@ -51,6 +53,7 @@ import {
   EstadoPuntoAbastecimiento,
   FilaReporteConexion,
   FilaReporteDatalogger,
+  ResumenCalidadServicio,
   FiltroPuntosAbastecimientoRequest,
   HorarioMensualAbastecimiento,
   LecturaPresionAbastecimiento,
@@ -307,6 +310,14 @@ function tramosDelTexto(horario: string): TramoHorario[] {
   return tramos;
 }
 
+/** Último periodo cerrado, del 18 de un mes al 17 del siguiente: la misma regla que aplica el backend. */
+function textoDelUltimoPeriodo(hoy: Date): string {
+  const mesDeCierre = hoy.getDate() >= 18 ? hoy.getMonth() : hoy.getMonth() - 1;
+  const desde = new Date(hoy.getFullYear(), mesDeCierre - 1, 18);
+  const hasta = new Date(hoy.getFullYear(), mesDeCierre, 17);
+  return `del ${desde.toLocaleDateString("es-PE")} al ${hasta.toLocaleDateString("es-PE")}`;
+}
+
 @Component({
   selector: "app-horario-abastecimiento",
   standalone: true,
@@ -336,6 +347,7 @@ export class HorarioAbastecimientoComponent implements OnInit, AfterViewInit, On
   private readonly consultaCapasGis = inject(ConsultaCapasGisService);
   private readonly excelService = inject(ExcelService);
   private readonly distribucionService = inject(DistribucionService);
+  private readonly sucursalesService = inject(SucursalesService);
   private readonly messageService = inject(MessageService);
   private readonly datePipe = inject(DatePipe);
   private readonly dialogService = inject(DialogService);
@@ -445,6 +457,13 @@ export class HorarioAbastecimientoComponent implements OnInit, AfterViewInit, On
   estaCargandoHistorialDatalogger = false;
   private featureClienteSeleccionado: Feature | null = null;
   reporteEnCurso: "dataloggers" | "conexiones" | null = null;
+  opcionesSucursal: Sucursales[] = [];
+  sucursalPorActualizar: Sucursales | null = null;
+  mostrarActualizacion = false;
+  estaActualizando = false;
+  periodoPorActualizar = "";
+  resumenActualizacion: ResumenCalidadServicio | null = null;
+  errorActualizacion = "";
   mostrarClientes = false;
   estaCargandoClientes = false;
   clientesDelPunto: ClientePuntoAbastecimiento[] = [];
@@ -505,6 +524,7 @@ export class HorarioAbastecimientoComponent implements OnInit, AfterViewInit, On
     this.commercialLayers = this.gis.soloCapasPublicadas(this.commercialLayers);
     this.crearMapa();
     this.cargarFiltros();
+    this.cargarSucursales();
   }
 
   ngAfterViewInit(): void {
@@ -1427,6 +1447,47 @@ export class HorarioAbastecimientoComponent implements OnInit, AfterViewInit, On
   private falloElReporte(): void {
     this.reporteEnCurso = null;
     this.avisar("error", "Error", "No se pudo generar el reporte");
+  }
+
+  // ---------- Calidad de servicio ----------
+
+  private cargarSucursales(): void {
+    this.sucursalesService
+      .obtener_x_estareg()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (sucursales) => (this.opcionesSucursal = sucursales ?? []),
+        error: () => this.avisar("error", "Error", "No se pudieron cargar las sucursales"),
+      });
+  }
+
+  confirmarActualizacion(): void {
+    if (!this.sucursalPorActualizar) return;
+    this.periodoPorActualizar = textoDelUltimoPeriodo(new Date());
+    this.resumenActualizacion = null;
+    this.errorActualizacion = "";
+    this.mostrarActualizacion = true;
+  }
+
+  actualizarCalidadServicio(): void {
+    const sucursal = this.sucursalPorActualizar;
+    if (!sucursal) return;
+    this.estaActualizando = true;
+    this.errorActualizacion = "";
+    this.distribucionService
+      .actualizarCalidadServicio(sucursal.codsuc)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (respuesta) => {
+          this.estaActualizando = false;
+          if (respuesta.success) this.resumenActualizacion = respuesta.data;
+          else this.errorActualizacion = texto(respuesta.mensaje) || "No se pudo actualizar";
+        },
+        error: () => {
+          this.estaActualizando = false;
+          this.errorActualizacion = "No se recibió respuesta del servidor. La actualización puede seguir en curso: espere unos minutos antes de repetirla.";
+        },
+      });
   }
 
   // ---------- Clientes en el mapa ----------

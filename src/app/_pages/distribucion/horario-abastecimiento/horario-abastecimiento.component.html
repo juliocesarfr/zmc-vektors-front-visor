@@ -179,6 +179,21 @@
           <p-button (click)="procesar()" icon="pi pi-search" label="BUSCAR" severity="warn" [loading]="cargando" [disabled]="!puedeBuscar"></p-button>
           <p-button (click)="limpiar()" icon="pi pi-filter-slash" label="Limpiar" [outlined]="true"></p-button>
         </div>
+
+        <span class="p-float-label">
+          <p-select
+            inputId="sucursal-actualizar"
+            [options]="opcionesSucursal"
+            optionLabel="nombre"
+            [(ngModel)]="sucursalPorActualizar"
+            [style]="{ width: '220px' }"
+            appendTo="body"
+          ></p-select>
+          <label for="sucursal-actualizar">Sucursal a actualizar <i class="pi pi-exclamation-circle" style="color: red"></i></label>
+        </span>
+        <div class="filtros-btns">
+          <p-button (click)="confirmarActualizacion()" icon="pi pi-refresh" label="Actualizar" severity="success" [disabled]="!sucursalPorActualizar || estaActualizando" title="Guarda en calidad de servicio el horario del último periodo"></p-button>
+        </div>
       </div>
       <small class="nota-filtros">
         Por defecto sale la fecha y hora actual y el mapa se actualiza solo cada 15 minutos. Si elige una fecha anterior, muestra cómo estaba en ese momento.
@@ -554,4 +569,51 @@
       </table>
     </div>
   }
+</p-dialog>
+
+<p-dialog
+  [(visible)]="mostrarActualizacion"
+  [modal]="true"
+  [focusOnShow]="false"
+  [closable]="!estaActualizando"
+  [closeOnEscape]="!estaActualizando"
+  [style]="{ width: 'min(520px, 96vw)' }"
+  header="Actualizar calidad de servicio"
+  appendTo="body"
+>
+  @if (estaActualizando) {
+    <p><i class="pi pi-spin pi-spinner"></i> Calculando y actualizando {{ sucursalPorActualizar?.nombre }}. Puede tardar varios minutos…</p>
+  } @else if (resumenActualizacion) {
+    <p>Sucursal {{ sucursalPorActualizar?.nombre }}: actualización terminada.</p>
+    <div class="tabla-clientes">
+      <table>
+        <tbody>
+          <tr><td>Enviadas</td><td class="derecha">{{ resumenActualizacion.enviadas | number }}</td></tr>
+          <tr><td>Actualizadas</td><td class="derecha">{{ resumenActualizacion.actualizadas | number }}</td></tr>
+          <tr><td>Iguales</td><td class="derecha">{{ resumenActualizacion.iguales | number }}</td></tr>
+          <tr><td>No existen en calidad de servicio</td><td class="derecha">{{ resumenActualizacion.noExisten | number }}</td></tr>
+          <tr><td>Sin horario (no se tocan)</td><td class="derecha">{{ resumenActualizacion.sinHorario | number }}</td></tr>
+          <tr><td>Con dos horarios distintos (no se tocan)</td><td class="derecha">{{ resumenActualizacion.conflictos | number }}</td></tr>
+          @if (resumenActualizacion.muyLargos > 0) {
+            <tr><td>Horario de más de 80 caracteres (no se tocan)</td><td class="derecha">{{ resumenActualizacion.muyLargos | number }}</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    @if (errorActualizacion) {
+      <p class="p-error">{{ errorActualizacion }}</p>
+    }
+    <p>¿Actualizar los horarios de la sucursal {{ sucursalPorActualizar?.nombre }} del periodo {{ periodoPorActualizar }}?</p>
+  }
+  <ng-template #footer>
+    @if (!estaActualizando) {
+      @if (resumenActualizacion) {
+        <p-button label="Cerrar" (click)="mostrarActualizacion = false"></p-button>
+      } @else {
+        <p-button label="Cancelar" [outlined]="true" (click)="mostrarActualizacion = false"></p-button>
+        <p-button label="Confirmar" icon="pi pi-check" (click)="actualizarCalidadServicio()"></p-button>
+      }
+    }
+  </ng-template>
 </p-dialog>
