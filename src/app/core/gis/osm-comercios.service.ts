@@ -11,7 +11,8 @@ import { coordenadaLonLat } from "../../shared/mapa/street-view";
 export type EstadoCruceComercial =
   | "NO_REGISTRADO" // Comercio en OSM pero no hay suministro en Sysco (potencial clandestino / predio nuevo)
   | "CAMBIO_DE_USO" // Hay suministro cerca pero su tarifa es Doméstico/Social (alerta de fiscalización)
-  | "COINCIDENTE"; // Hay suministro con tarifa Comercial/Industrial formalizado
+  | "COINCIDENTE" // Hay suministro con tarifa Comercial/Industrial formalizado
+  | "SIN_CATEGORIA"; // Hay suministro cerca pero el origen de datos no dice su tarifa
 
 export interface ClienteCruce {
   codcliente: string | number;
@@ -39,6 +40,7 @@ export interface ResumenDeteccionOsm {
   noRegistrados: number;
   cambioDeUso: number;
   coincidentes: number;
+  sinCategoria: number;
   radioMetros: number;
   centroWgs84: [number, number];
   comercios: ComercioOsm[];
@@ -641,7 +643,7 @@ out center tags;`;
       clientesProcesados.push({
         registro: c,
         coordenada: coord,
-        categoria: categoria || "SIN CATEGORÍA",
+        categoria,
         esComercial,
         esDomestico,
       });
@@ -650,6 +652,7 @@ out center tags;`;
     let noRegistrados = 0;
     let cambioDeUso = 0;
     let coincidentes = 0;
+    let sinCategoria = 0;
 
     const comerciosClasificados: ComercioOsm[] = comercios.map((comercio) => {
       const [lonOsm, latOsm] = comercio.coordenada;
@@ -678,7 +681,10 @@ out center tags;`;
           distanciaMetros: Math.round(menorDistancia * 10) / 10,
         };
 
-        if (clienteMasCercano.esComercial) {
+        if (!clienteMasCercano.categoria) {
+          estado = "SIN_CATEGORIA";
+          sinCategoria++;
+        } else if (clienteMasCercano.esComercial) {
           estado = "COINCIDENTE";
           coincidentes++;
         } else {
@@ -702,6 +708,7 @@ out center tags;`;
       noRegistrados,
       cambioDeUso,
       coincidentes,
+      sinCategoria,
       radioMetros,
       centroWgs84,
       comercios: comerciosClasificados,

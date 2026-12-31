@@ -711,7 +711,7 @@ export class MainGeoreferenciaComponent implements OnInit, AfterViewInit, OnDest
           this.avisar(
             "success",
             "Detección completada",
-            `Se detectaron ${comercios.length} comercios: ${this.resumenOsm.coincidentes} formalizados, ${this.resumenOsm.cambioDeUso} cambio de uso y ${this.resumenOsm.noRegistrados} sin cliente.`,
+            `Se detectaron ${comercios.length} comercios: ${this.resumenOsm.coincidentes} formalizados, ${this.resumenOsm.cambioDeUso} cambio de uso, ${this.resumenOsm.noRegistrados} sin cliente${this.resumenOsm.sinCategoria ? ` y ${this.resumenOsm.sinCategoria} con cliente sin categoría` : ""}.`,
           );
         },
         error: (err) => {

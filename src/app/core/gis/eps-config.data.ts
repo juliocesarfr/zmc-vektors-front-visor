@@ -235,6 +235,13 @@ const EPS_004_IQUITOS: GisEpsConfig = {
     extensionUtm: [660000, 9500000, 800000, 9700000],
   },
   usuariosDesdeFichasGeoserver: true,
+  capaClientes: {
+    campoCliente: 'suministro',
+    campoCategoria: 'cat_tarifa_1',
+    camposDireccion: ['nombre_via', 'num_munic'],
+    campoFecha: 'fecha',
+    campoHora: 'hora',
+  },
   vista: {
     centro: [-73.2588, -3.7531],
     zoom: 16,
@@ -351,6 +358,7 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
       fichaAlcantarillado: 'Cajas de Desagüe',
       acometidaAlcantarillado: 'Acometida de Desagüe',
     },
+    capaClientes: { campoCliente: 'nroinscrip', campoCategoria: 'idcategori' },
     consultaCapas: {
       lotes: {
         campoTitulo: 'cod_catast',
@@ -484,6 +492,7 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
       presiones: { forma: 'rombo', color: '#ca8a04' },
     },
     usuariosDesdeFichasGeoserver: true,
+    capaClientes: { campoCliente: 'usuario' },
     consultaCapas: {
       lotes: { campoTitulo: 'gid', atributos: {} },
       centroideFicha: {
@@ -954,6 +963,7 @@ export const CONFIG_EPS: Record<string, GisEpsConfig> = {
       },
     },
     usuariosDesdeFichasGeoserver: true,
+    capaClientes: { campoCliente: 'codcliente', campoCategoria: 'catetar', campoFecha: 'fechareg' },
     // Plaza Mayor de Tarapoto.
     vista: {
       centro: [-76.3601, -6.4874],

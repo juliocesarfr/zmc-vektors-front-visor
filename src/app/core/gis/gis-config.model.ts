@@ -146,6 +146,22 @@ export interface GisEpsConfig {
   usuariosDesdeFichasGeoserver?: boolean;
   /** La EPS no tiene backend de Vektors: se ocultan los interruptores que dibujan clientes (usuarios, fichas, acometidas). */
   sinCapasDeClientes?: boolean;
+  /**
+   * Columnas de la capa `usuarios` para «Detectar comercios», que lee de ella los clientes del radio.
+   * Sin esta entrada se piden al backend.
+   */
+  capaClientes?: CapaClientesGis;
+}
+
+export interface CapaClientesGis {
+  campoCliente: string;
+  /** Categoría tarifaria; sin ella el comercio con cliente no se puede dar por formalizado ni por cambio de uso. */
+  campoCategoria?: string;
+  camposDireccion?: string[];
+  /** Cuando un cliente tiene varias fichas, se toma la de fecha más reciente. */
+  campoFecha?: string;
+  /** Desempata las fichas de la misma fecha. */
+  campoHora?: string;
 }
 
 export interface CiudadGis {

@@ -69,6 +69,14 @@
       <span class="titulo">Regularizados</span>
     </div>
 
+    @if (resumenOsm.sinCategoria > 0) {
+    <div class="card-resumen total" (click)="abrirTablaComercios('SIN_CATEGORIA')"
+      title="Ver comercios con cliente sin categoría en la tabla">
+      <span class="numero">{{ resumenOsm.sinCategoria }}</span>
+      <span class="titulo">Sin categoría</span>
+    </div>
+    }
+
     <button type="button" class="btn-cerrar-resumen-osm" (click)="limpiarDeteccionOsm()"
       title="Limpiar análisis de comercios del mapa" aria-label="Cerrar análisis">
       <i class="pi pi-times"></i>

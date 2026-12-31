@@ -79,6 +79,16 @@ import { abrirGoogleStreetView } from "../../mapa/street-view";
           >
             <i class="pi pi-check-circle"></i> Formalizados <span class="chip-num">({{ resumen.coincidentes }})</span>
           </button>
+          @if (resumen.sinCategoria > 0) {
+            <button
+              type="button"
+              class="tf-chip"
+              [class.activo]="filtroEstado === 'SIN_CATEGORIA'"
+              (click)="filtroEstado = 'SIN_CATEGORIA'"
+            >
+              <i class="pi pi-question-circle"></i> Con cliente <span class="chip-num">({{ resumen.sinCategoria }})</span>
+            </button>
+          }
         </div>
 
         <!-- Contenedor scrollable de la tabla -->
@@ -120,6 +130,10 @@ import { abrirGoogleStreetView } from "../../mapa/street-view";
                     } @else if (c.estadoCruce === 'CAMBIO_DE_USO') {
                       <span class="badge-estado badge-amarillo">
                         <i class="pi pi-exclamation-circle"></i> Tarifa {{ c.clienteCercano?.categoria || 'Doméstica' }}
+                      </span>
+                    } @else if (c.estadoCruce === 'SIN_CATEGORIA') {
+                      <span class="badge-estado badge-azul">
+                        <i class="pi pi-question-circle"></i> Con cliente, sin categoría
                       </span>
                     } @else {
                       <span class="badge-estado badge-verde">
@@ -542,6 +556,12 @@ import { abrirGoogleStreetView } from "../../mapa/street-view";
       border: 1px solid rgba(245, 158, 11, 0.45);
     }
 
+    .badge-azul {
+      background: rgba(56, 189, 248, 0.18);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #7dd3fc;
+    }
+
     .badge-verde {
       background: #ECFDF5;
       color: #10B981;
@@ -732,7 +752,7 @@ export class DialogoComerciosOsmComponent {
       // Fila 3: Parámetros de búsqueda
       worksheet.mergeCells("A3:J3");
       const subCell = worksheet.getCell("A3");
-      subCell.value = `Radio analizado: ${this.resumen.radioMetros} metros  |  Total detectados: ${this.resumen.totalOsm}  |  Formalizados: ${this.resumen.coincidentes}  |  En tarifa doméstica: ${this.resumen.cambioDeUso}  |  Sin cliente: ${this.resumen.noRegistrados}  |  Fecha: ${new Date().toLocaleString()}`;
+      subCell.value = `Radio analizado: ${this.resumen.radioMetros} metros  |  Total detectados: ${this.resumen.totalOsm}  |  Formalizados: ${this.resumen.coincidentes}  |  En tarifa doméstica: ${this.resumen.cambioDeUso}  |  Sin cliente: ${this.resumen.noRegistrados}${this.resumen.sinCategoria ? `  |  Con cliente sin categoría: ${this.resumen.sinCategoria}` : ""}  |  Fecha: ${new Date().toLocaleString()}`;
       subCell.font = { name: "Arial", size: 9, italic: true, color: { argb: "FF334155" } };
       subCell.alignment = { vertical: "middle", horizontal: "center" };
       worksheet.getRow(3).height = 20;
@@ -789,6 +809,10 @@ export class DialogoComerciosOsmComponent {
           estadoTexto = "En tarifa doméstica (Requiere regularizar)";
           estadoColor = "FFFFFBEB";
           estadoFontColor = "FFB45309";
+        } else if (c.estadoCruce === "SIN_CATEGORIA") {
+          estadoTexto = "Con cliente, sin categoría";
+          estadoColor = "FFF0F9FF";
+          estadoFontColor = "FF0369A1";
         }
 
         row.getCell(1).value = idx + 1;

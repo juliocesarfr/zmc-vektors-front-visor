@@ -29,11 +29,11 @@ interface PropiedadGeoServer {
   localType: string;
 }
 
-interface DescripcionGeoServer {
+export interface DescripcionGeoServer {
   featureTypes?: { typeName: string; properties: PropiedadGeoServer[] }[];
 }
 
-const TIPOS_GEOMETRIA = new Set([
+export const TIPOS_GEOMETRIA = new Set([
   "Geometry", "Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon",
 ]);
 
